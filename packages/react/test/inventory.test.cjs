@@ -28,7 +28,8 @@ test("React inventory handles restrictions, partial objects and authentication c
     define: { "process.env.NODE_ENV": '"development"' },
     plugins: [{ name: "watch-boundary", setup(builder) {
       builder.onResolve({ filter: /^@rstreamlabs\/tunnels\/watch$/ }, () => ({ path: "watch", namespace: "fixture" }));
-      builder.onLoad({ filter: /.*/, namespace: "fixture" }, () => ({ contents: `
+      builder.onLoad({ filter: /.*/, namespace: "fixture" }, () => ({ resolveDir: __dirname, contents: `
+        export { reduceInventory } from ${JSON.stringify(require.resolve("@rstreamlabs/tunnels/watch"))};
         window.watches = [];
         export class Watch {
           constructor(config, events) { this.config = config; this.events = events; this.closes = 0; window.watches.push(this); }
