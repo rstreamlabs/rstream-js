@@ -7,6 +7,7 @@ import { mergeControlPlaneHeaders } from "./control-plane-headers";
 import { parseCallerIdentity } from "./whoami";
 import { readEnvironment } from "./environment";
 import { resolveAPIURL } from "./environment";
+import { RstreamTokensResource } from "./tokens-resource";
 import { RstreamTunnelsResource } from "./tunnels-resource";
 import { RstreamHTTPError } from "./http-error";
 import { whoamiSchema } from "./whoami";
@@ -56,6 +57,10 @@ export class RstreamClient {
       return undefined;
     }
     return { token };
+  }
+
+  get tokens(): RstreamTokensResource {
+    return new RstreamTokensResource(this);
   }
 
   get tunnels(): RstreamTunnelsResource {
