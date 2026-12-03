@@ -7,6 +7,9 @@ const engineOpenApiDocument = require("../dist/openapi.js").engineOpenApiDocumen
 
 test("engineOpenApiDocument exposes the engine automation contract", () => {
   assert.equal(engineOpenApiDocument.openapi, "3.1.0");
+  const probe = engineOpenApiDocument.paths["/api/auth"].get;
+  assert.ok(probe.responses["204"]);
+  assert.deepEqual(probe.security, [{ bearerAuth: [] }, { mutualTLS: [] }]);
   assert.ok(engineOpenApiDocument.paths["/api/clients"]);
   assert.ok(engineOpenApiDocument.paths["/.well-known/rstream/engine"]);
   assert.ok(engineOpenApiDocument.paths["/api/turn-server/credentials"]);
