@@ -141,7 +141,8 @@ only when a global scope-only tunnel resource is intentional.
 
 The package supports the same TURN credential paths as the platform:
 
-- managed API issuance with a short-lived auth token
+- issuance at the configured Engine for certificate-only or Engine-only access
+- managed API issuance for a project ID or endpoint
 - local derivation from a personal access token
 - local derivation from application credentials
 
@@ -164,8 +165,7 @@ TURN credentials are short-lived. `ttlSeconds` is optional, defaults to 600 for
 local derivation, and must be an integer between 1 and 3600 seconds. PAT-backed
 credentials are additionally capped by the PAT expiration. `turnDomain` is the
 relay hostname used in ICE URLs; `turnRealm` is the authentication scope used
-for key derivation. A managed client resolves both values from project
-metadata. Lower-level local derivation keeps them explicit because a regional
+for key derivation. Automatic mode uses explicit or already-resolved relay metadata for local derivation. An application can supply `serverPublicKeyHex` to derive offline. With just an Engine address and bearer token, the client requests credentials there. Lower-level local derivation keeps them explicit because a regional
 relay can belong to a different global realm.
 
 ## Webhooks

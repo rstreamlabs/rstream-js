@@ -466,7 +466,10 @@ async function loadTURNServerPublicKeyHex(
     }
     if (!response.ok) {
       await response.body?.cancel();
-      throw new Error(`TURN keyring request returned HTTP ${response.status}.`);
+      throw new RstreamHTTPError(
+        response.status,
+        "TURN keyring request failed.",
+      );
     }
     if (!response.body) {
       throw new Error("TURN keyring response body is missing.");
@@ -678,42 +681,8 @@ async function createTURNCredentialsForLifetime(
     throw new Error(
       "Certificate authentication requires automatic or Engine TURN mode.",
     );
-  if (mode === "api" || mode === "auto") {
-    const controlPlaneCredentials =
-      options.controlPlaneCredentials ?? credentials;
-    if (!controlPlaneCredentials) {
-      if (mode === "auto" && (options.client || options.engine))
-        return createEngineTURNCredentials(options);
-      throw new Error(
-        "Control-plane credentials are required for TURN API mode.",
-      );
-    }
-    try {
-      return await createAPITURNCredentials({
-        controlPlaneHeaders: options.controlPlaneHeaders,
-        apiUrl: options.apiUrl,
-        credentials: controlPlaneCredentials,
-        fetch: options.fetch,
-        projectEndpoint,
-        projectId: options.projectId,
-        requestTimeoutMilliseconds:
-          mode === "auto"
-            ? Math.min(options.requestTimeoutMilliseconds ?? 10000, 5000)
-            : options.requestTimeoutMilliseconds,
-        signal: options.signal,
-        ttlSeconds: options.ttlSeconds,
-      });
-    } catch (error) {
-      if (
-        mode !== "auto" ||
-        !projectEndpoint ||
-        !(options.client?.configuredEngine || options.engine) ||
-        !turnEngineFallbackAllowed(error, options.signal)
-      )
-        throw error;
-      return createEngineTURNCredentials(options);
-    }
-  }
+  if (mode === "api" || mode === "auto")
+    return issueTURNCredentials(options, mode);
   const legacyDomain = normalizeClusterDomain(options.clusterDomain);
   const turnDomain =
     normalizeClusterDomain(options.turnDomain) ??
@@ -750,31 +719,92 @@ async function createTURNCredentialsForLifetime(
   if (!isClientCredentials(credentials)) {
     throw new Error("Client credentials are required for TURN APP mode.");
   }
-  return await createAPPTURNCredentials({
-    signal: options.signal,
-    requestTimeoutMilliseconds: options.requestTimeoutMilliseconds,
-    apiUrl: options.apiUrl,
-    clientId: credentials.clientId,
-    clientSecret: credentials.clientSecret,
-    keyringBaseUrl: options.keyringBaseUrl,
-    now: options.now,
-    projectEndpoint: requireOption(
+  try {
+    return await createAPPTURNCredentials({
+      signal: options.signal,
+      requestTimeoutMilliseconds:
+        !options.mode || options.mode === "auto"
+          ? Math.min(options.requestTimeoutMilliseconds ?? 10000, 5000)
+          : options.requestTimeoutMilliseconds,
+      apiUrl: options.apiUrl,
+      clientId: credentials.clientId,
+      clientSecret: credentials.clientSecret,
+      keyringBaseUrl: options.keyringBaseUrl,
+      now: options.now,
+      projectEndpoint: requireOption(
+        projectEndpoint,
+        "Project endpoint is required for TURN APP mode.",
+      ),
+      serverPublicKeyHex: options.serverPublicKeyHex,
+      ttlSeconds: options.ttlSeconds,
+      turnDomain: requireOption(
+        turnDomain,
+        "TURN domain is required for TURN APP mode.",
+      ),
+      turnPort: options.turnPort,
+      turnRealm: requireOption(
+        turnRealm,
+        "TURN realm is required for TURN APP mode.",
+      ),
+      turnsPort: options.turnsPort,
+    });
+  } catch (error) {
+    if (
+      (options.mode && options.mode !== "auto") ||
+      options.serverPublicKeyHex ||
+      !turnEngineFallbackAllowed(error, options.signal)
+    )
+      throw error;
+    return issueTURNCredentials(options, "auto");
+  }
+}
+
+async function issueTURNCredentials(
+  options: CreateTURNCredentialsOptions,
+  mode: "auto" | "api",
+): Promise<TURNCredentials> {
+  const projectEndpoint = normalizeOptionalString(options.projectEndpoint);
+  if (
+    mode === "auto" &&
+    !projectEndpoint &&
+    !normalizeOptionalString(options.projectId) &&
+    (options.client?.configuredEngine || options.engine)
+  )
+    return createEngineTURNCredentials(options);
+  const controlPlaneCredentials =
+    options.controlPlaneCredentials ?? options.credentials;
+  if (!controlPlaneCredentials) {
+    if (mode === "auto" && (options.client || options.engine))
+      return createEngineTURNCredentials(options);
+    throw new Error(
+      "Control-plane credentials are required for TURN API mode.",
+    );
+  }
+  try {
+    return await createAPITURNCredentials({
+      controlPlaneHeaders: options.controlPlaneHeaders,
+      apiUrl: options.apiUrl,
+      credentials: controlPlaneCredentials,
+      fetch: options.fetch,
       projectEndpoint,
-      "Project endpoint is required for TURN APP mode.",
-    ),
-    serverPublicKeyHex: options.serverPublicKeyHex,
-    ttlSeconds: options.ttlSeconds,
-    turnDomain: requireOption(
-      turnDomain,
-      "TURN domain is required for TURN APP mode.",
-    ),
-    turnPort: options.turnPort,
-    turnRealm: requireOption(
-      turnRealm,
-      "TURN realm is required for TURN APP mode.",
-    ),
-    turnsPort: options.turnsPort,
-  });
+      projectId: options.projectId,
+      requestTimeoutMilliseconds:
+        mode === "auto"
+          ? Math.min(options.requestTimeoutMilliseconds ?? 10000, 5000)
+          : options.requestTimeoutMilliseconds,
+      signal: options.signal,
+      ttlSeconds: options.ttlSeconds,
+    });
+  } catch (error) {
+    if (
+      mode !== "auto" ||
+      !projectEndpoint ||
+      !(options.client?.configuredEngine || options.engine) ||
+      !turnEngineFallbackAllowed(error, options.signal)
+    )
+      throw error;
+    return createEngineTURNCredentials(options);
+  }
 }
 
 function requireTURNReference(value: string): void {
