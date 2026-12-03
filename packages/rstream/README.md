@@ -47,6 +47,23 @@ If credentials are not passed explicitly, the client reads
 `RSTREAM_AUTHENTICATION_TOKEN` from the process environment. `RSTREAM_API_URL`
 can override the default hosted API URL.
 
+A backend with permission to delegate can obtain a short-lived token from the Control plane:
+
+```ts
+const { token } = await client.tokens.create({
+  expires_in: 60,
+  permissions: ["tunnels.resources.read-only"],
+  resources: {
+    tunnels: {
+      projects: [projectId],
+      scopes: { clients: { list: false }, tunnels: { list: true } },
+    },
+  },
+});
+```
+
+The issuer bounds the result by the caller's permissions, resources and lifetime. For local signing with an application private key, see [scoped auth tokens](../tunnels/README.md#scoped-auth-tokens).
+
 ## Account Context
 
 ```ts

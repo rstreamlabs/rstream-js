@@ -7,6 +7,7 @@ export * from "./credential-owner";
 export * from "./environment";
 export * from "./http-error";
 export * from "./rstream";
+export * from "./tokens-resource";
 export * from "./tunnel";
 export * from "./tunnels-project-event";
 export * from "./tunnels-project";
