@@ -53,7 +53,12 @@ A backend with permission to delegate can obtain a short-lived token from the Co
 const { token } = await client.tokens.create({
   expires_in: 60,
   permissions: ["tunnels.resources.read-only"],
-  resources: { tunnels: { projects: [projectId], scopes: { clients: { list: false }, tunnels: { list: true } } } },
+  resources: {
+    tunnels: {
+      projects: [projectId],
+      scopes: { clients: { list: false }, tunnels: { list: true } },
+    },
+  },
 });
 ```
 
