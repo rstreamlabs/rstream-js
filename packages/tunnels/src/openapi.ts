@@ -531,6 +531,20 @@ export const engineOpenApiDocument = {
       },
     },
 
+    "/api/auth": {
+      get: {
+        summary: "Verify credentials for this Engine authority.",
+        operationId: "verify_engine_credentials",
+        security: [{ bearerAuth: [] }, { mutualTLS: [] }],
+        responses: {
+          "204": { description: "Authenticated." },
+          "401": { $ref: "#/components/responses/Unauthorized" },
+          "403": { $ref: "#/components/responses/Forbidden" },
+          "503": { description: "Authentication service unavailable." },
+        },
+      },
+    },
+
     "/api/openapi.json": {
       get: {
         tags: ["Discovery"],
