@@ -94,6 +94,7 @@ const engineAuthTokenScopes: RstreamAuthTokenScopes = {
 export class RstreamTunnelsClient {
   private readonly config?: RstreamTunnelsConfig;
   private managedProject?: Promise<TunnelsProject>;
+  private resolvedProject?: TunnelsProject;
   private readonly http: EngineHTTP;
 
   constructor(config?: RstreamTunnelsConfig) {
@@ -199,6 +200,17 @@ export class RstreamTunnelsClient {
     });
   }
 
+  public cachedTURNTarget(projectEndpoint?: string, projectId?: string) {
+    const project = this.resolvedProject;
+    if (
+      !project ||
+      project.endpoint !== projectEndpoint ||
+      (projectId && project.id !== projectId)
+    )
+      return undefined;
+    return relayTarget(project);
+  }
+
   public async getTURNTarget(): Promise<{
     turnDomain: string;
     turnPort: number;
@@ -211,19 +223,12 @@ export class RstreamTunnelsClient {
         "Managed project endpoint is required to resolve the TURN target.",
       );
     }
-    const turnDomain = project.turnDomain?.trim() || project.domain.trim();
-    const turnRealm = project.turnRealm?.trim();
-    if (!turnRealm) {
+    const target = relayTarget(project);
+    if (!target)
       throw new Error(
         "Managed project metadata does not expose the TURN realm; use API credential mode or provide turnRealm explicitly.",
       );
-    }
-    return {
-      turnDomain,
-      turnPort: project.turnPort,
-      turnRealm,
-      turnsPort: project.turnsPort,
-    };
+    return target;
   }
 
   private async getManagedProject(): Promise<TunnelsProject | undefined> {
@@ -245,10 +250,15 @@ export class RstreamTunnelsClient {
         credentials: this.credentials,
         projectEndpoint,
         region: this.config?.region,
-      }).catch((error: unknown) => {
-        this.managedProject = undefined;
-        throw error;
-      });
+      })
+        .then((project) => {
+          this.resolvedProject = project;
+          return project;
+        })
+        .catch((error: unknown) => {
+          this.managedProject = undefined;
+          throw error;
+        });
     }
     return await this.managedProject;
   }
@@ -381,4 +391,15 @@ export { RstreamTunnelsClient as Tunnels };
 function normalizeOptionalString(value?: string): string | undefined {
   const normalized = value?.trim();
   return normalized ? normalized : undefined;
+}
+
+function relayTarget(project: TunnelsProject) {
+  const turnRealm = project.turnRealm?.trim();
+  if (!turnRealm) return undefined;
+  return {
+    turnDomain: project.turnDomain?.trim() || project.domain.trim(),
+    turnRealm,
+    turnPort: project.turnPort,
+    turnsPort: project.turnsPort,
+  };
 }
