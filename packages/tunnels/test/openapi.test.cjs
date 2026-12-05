@@ -18,6 +18,20 @@ test("engineOpenApiDocument exposes the engine automation contract", () => {
   assert.ok(engineOpenApiDocument["x-rstream-use-case-permissions"]);
 });
 
+test("native Engine OpenAPI preserves the published operation identifiers", () => {
+  for (const [path, method, operationId] of [
+    ["/.well-known/rstream/engine", "get", "get_engine_discovery"],
+    ["/api/turn-server/credentials", "post", "create_engine_turn_credentials"],
+    ["/api/openapi.json", "get", "get_engine_openapi"],
+    ["/api/clients", "get", "list_engine_clients"],
+    ["/api/tunnels", "get", "list_engine_tunnels"],
+    ["/api/sse", "get", "watch_engine_events_sse"],
+    ["/api/websocket", "get", "watch_engine_events_websocket"],
+  ]) {
+    assert.equal(engineOpenApiDocument.paths[path][method].operationId, operationId);
+  }
+});
+
 test("engine OpenAPI WebTTY use cases separate tunnel and managed workflows", () => {
   const permissions = engineOpenApiDocument["x-rstream-permissions"];
   const useCases = engineOpenApiDocument["x-rstream-use-case-permissions"];
@@ -102,20 +116,31 @@ test("client and tunnel inventories expose symmetric list scope contracts", () =
   }
 });
 
-test("engine OpenAPI does not advertise query-string bearer tokens", () => {
-  assert.equal(
-    engineOpenApiDocument.components.securitySchemes.queryToken,
-    undefined,
+test("the native Engine contract limits query tokens to watch operations", () => {
+  assert.equal(engineOpenApiDocument.components.securitySchemes.queryToken.in, "query");
+  const paths = Object.entries(engineOpenApiDocument.paths).flatMap(([path, item]) =>
+    Object.values(item)
+      .filter((operation) => operation.security?.some((policy) => "queryToken" in policy))
+      .map(() => path),
   );
-  for (const path of [
-    "/api/clients",
-    "/api/tunnels",
-    "/api/sse",
-    "/api/websocket",
-  ]) {
-    const operation = engineOpenApiDocument.paths[path].get;
-    assert.deepEqual(operation.security, [{ bearerAuth: [] }, { mutualTLS: [] }]);
+  assert.deepEqual(paths.sort(), ["/api/sse", "/api/websocket"]);
+  for (const path of ["/api/clients", "/api/tunnels"]) {
+    assert.deepEqual(engineOpenApiDocument.paths[path].get.security, [
+      { bearerAuth: [] },
+      { mutualTLS: [] },
+    ]);
   }
+});
+
+test("engine OpenAPI includes the native health and managed session operations", () => {
+  for (const path of ["/api/health/live", "/api/health/ready", "/api/webtty/sessions"]) {
+    assert.ok(engineOpenApiDocument.paths[path]?.get, path);
+  }
+  assert.equal(
+    engineOpenApiDocument.paths["/api/turn-server/credentials"].post
+      .responses["400"].content["application/json"].schema.$ref,
+    "#/components/schemas/ApiError",
+  );
 });
 
 test("engine list and watch operations document JSON params", () => {

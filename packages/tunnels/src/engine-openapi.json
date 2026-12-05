@@ -1,0 +1,3763 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "rstream Engine API",
+    "version": "1.0.0",
+    "description": "Engine API exposed by rstream-engine. In CE this surface is scoped to the authenticated engine host. In EE it is scoped to the authenticated project endpoint. It covers live clients, live tunnels, state-change streams, and the restricted engine diagnostic interface. EE also supports certificate authentication on a separately configured mTLS authority, discovered anonymously from /.well-known/rstream/engine. HTTP/1.1, HTTP/2 and HTTP/3 share authorization and response contracts. Control plane administration remains token-authenticated."
+  },
+  "servers": [
+    {
+      "url": "https://{engine}",
+      "description": "rstream engine endpoint. Use the base engine host in CE and the project-scoped engine host in EE.",
+      "variables": {
+        "engine": {
+          "default": "engine.example.com:443",
+          "description": "Use the CE engine host or the EE project endpoint returned by project discovery."
+        }
+      }
+    }
+  ],
+  "security": [
+    {
+      "bearerAuth": []
+    },
+    {
+      "mutualTLS": []
+    }
+  ],
+  "components": {
+    "securitySchemes": {
+      "bearerAuth": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "rstream token",
+        "description": "Preferred authentication mechanism. Send an OAuth-issued rstream access token or compatible rstream credential in Authorization: Bearer <token>."
+      },
+      "diagnosticsBearerAuth": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "rstream diagnostic token",
+        "description": "Diagnostic-interface authentication. This distinct credential is accepted only on the configured exact engine hostname and must carry the scope required by the endpoint."
+      },
+      "queryToken": {
+        "type": "apiKey",
+        "in": "query",
+        "name": "rstream.token",
+        "description": "Fallback authentication mechanism for transports where setting Authorization is impractical. Prefer bearerAuth whenever possible."
+      },
+      "mutualTLS": {
+        "type": "mutualTLS",
+        "description": "EE project API only, on the dedicated authority returned by anonymous HTTPS discovery. Present one registered client certificate without a bearer or query token. Ordinary browser-facing hosts never request a client certificate."
+      }
+    },
+    "schemas": {
+      "Client": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/RuntimeStatus"
+          },
+          "user_id": {
+            "type": "string"
+          },
+          "workspace_id": {
+            "type": "string"
+          },
+          "project_id": {
+            "type": "string"
+          },
+          "endpoint": {
+            "type": "string"
+          },
+          "cluster_id": {
+            "type": "string"
+          },
+          "plan": {
+            "type": "string"
+          },
+          "provider": {
+            "type": "string"
+          },
+          "region": {
+            "type": "string"
+          },
+          "agent": {
+            "type": "string"
+          },
+          "channel": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          },
+          "os": {
+            "type": "string"
+          },
+          "arch": {
+            "type": "string"
+          },
+          "protocol_version": {
+            "type": "string"
+          },
+          "labels": {
+            "$ref": "#/components/schemas/StringMap"
+          },
+          "details": {
+            "$ref": "#/components/schemas/ClientDetails"
+          }
+        },
+        "description": "Visible client fields. A list selection may omit any field, including id and status."
+      },
+      "ClientDetails": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "Compatibility view emitted when one of agent, os, version, or protocol_version is present.",
+        "properties": {
+          "agent": {
+            "type": "string"
+          },
+          "os": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          },
+          "protocol_version": {
+            "type": "string"
+          }
+        }
+      },
+      "ClientFilter": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/RuntimeStatus"
+          },
+          "user_id": {
+            "type": "string"
+          },
+          "agent": {
+            "type": "string"
+          },
+          "channel": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          },
+          "os": {
+            "type": "string"
+          },
+          "arch": {
+            "type": "string"
+          },
+          "protocol_version": {
+            "type": "string"
+          },
+          "labels": {
+            "$ref": "#/components/schemas/LabelFilter"
+          }
+        }
+      },
+      "Event": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "type"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "state.initial",
+              "client.created",
+              "client.updated",
+              "client.deleted",
+              "tunnel.created",
+              "tunnel.updated",
+              "tunnel.deleted",
+              "webtty.session.created",
+              "webtty.session.updated",
+              "webtty.session.ended",
+              "webtty.participant.joined",
+              "webtty.participant.updated",
+              "webtty.participant.left",
+              "webtty.control.requested",
+              "webtty.control.granted",
+              "webtty.control.refused",
+              "webtty.control.revoked"
+            ]
+          },
+          "user_id": {
+            "type": "string"
+          },
+          "workspace_id": {
+            "type": "string"
+          },
+          "project_id": {
+            "type": "string"
+          },
+          "cluster_id": {
+            "type": "string"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "object": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/InitialState"
+              },
+              {
+                "$ref": "#/components/schemas/Client"
+              },
+              {
+                "$ref": "#/components/schemas/TunnelListItem"
+              },
+              {
+                "$ref": "#/components/schemas/WebTTYSession"
+              },
+              {
+                "$ref": "#/components/schemas/WebTTYSessionGroup"
+              },
+              {
+                "$ref": "#/components/schemas/WebTTYParticipant"
+              },
+              {
+                "$ref": "#/components/schemas/WebTTYControlRequest"
+              }
+            ]
+          }
+        }
+      },
+      "InitialState": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "snapshot_at",
+          "clients",
+          "tunnels"
+        ],
+        "properties": {
+          "snapshot_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "clients": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Client"
+            }
+          },
+          "tunnels": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TunnelListItem"
+            }
+          }
+        }
+      },
+      "LabelFilter": {
+        "type": "object",
+        "additionalProperties": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "String value means exact match. Null means label-key presence."
+        }
+      },
+      "ListClientsParams": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "limit": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "filters": {
+            "$ref": "#/components/schemas/ClientFilter"
+          }
+        }
+      },
+      "ListTunnelsParams": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "limit": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "filters": {
+            "$ref": "#/components/schemas/TunnelFilter"
+          }
+        }
+      },
+      "ListWebTTYSessionsParams": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "limit": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "filters": {
+            "$ref": "#/components/schemas/WebTTYSessionFilter"
+          }
+        }
+      },
+      "ListWebTTYSessionGroupsParams": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "limit": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "filters": {
+            "$ref": "#/components/schemas/WebTTYSessionGroupFilter"
+          }
+        }
+      },
+      "ReadWebTTYSessionEventsParams": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "from_seq": {
+            "type": "string",
+            "pattern": "^[0-9]+$",
+            "description": "Decimal event cursor. Numeric JSON values are accepted for backward compatibility, but clients should use strings because WebTTY sequences are uint64 values."
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1
+          }
+        }
+      },
+      "ListWebTTYControlRequestsParams": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "limit": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "filters": {
+            "$ref": "#/components/schemas/WebTTYControlRequestFilter"
+          }
+        }
+      },
+      "AttachWebTTYParticipantRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "role": {
+            "$ref": "#/components/schemas/WebTTYParticipantRole"
+          },
+          "device_id": {
+            "type": "string"
+          },
+          "browser_id": {
+            "type": "string"
+          },
+          "transport": {
+            "$ref": "#/components/schemas/WebTTYTransport"
+          },
+          "grant_state": {
+            "type": "string"
+          },
+          "metadata": {
+            "type": "object",
+            "additionalProperties": true
+          }
+        },
+        "description": "Create participant coordination metadata for the caller. The request is accepted only when the durable session is attachable, the engine currently owns a live WebTTY stream route, and the requested participant transport is WebSocket. The session itself may use any implemented WebTTY transport. Terminal stream attach is available only when the capabilities endpoint advertises live_attach."
+      },
+      "DetachWebTTYParticipantRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "reason": {
+            "type": "string"
+          },
+          "metadata": {
+            "type": "object",
+            "additionalProperties": true
+          }
+        }
+      },
+      "CreateWebTTYControlRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "participant_id"
+        ],
+        "properties": {
+          "participant_id": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "metadata": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "ResolveWebTTYControlRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "action"
+        ],
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "grant",
+              "refuse",
+              "revoke"
+            ]
+          },
+          "approver_participant_id": {
+            "type": "string",
+            "description": "Optional active controller participant granting the request. If supplied, the participant must currently control the session."
+          },
+          "reason": {
+            "type": "string"
+          }
+        }
+      },
+      "RuntimeStatus": {
+        "type": "string",
+        "enum": [
+          "online",
+          "offline"
+        ]
+      },
+      "StringArray": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "StringMap": {
+        "type": "object",
+        "additionalProperties": {
+          "type": "string"
+        }
+      },
+      "Tunnel": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "status",
+          "client_id",
+          "type",
+          "publish",
+          "mtls_auth",
+          "http_use_tls",
+          "upstream_tls",
+          "token_auth",
+          "rstream_auth",
+          "challenge_mode"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/RuntimeStatus"
+          },
+          "-": {
+            "type": "string",
+            "format": "date-time",
+            "deprecated": true,
+            "description": "Legacy full-tunnel creation timestamp key emitted by current engine JSON serialization. Projected list responses use creation_date."
+          },
+          "creation_date": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Creation timestamp when the response is projected through fine-grained list scopes."
+          },
+          "client_id": {
+            "type": "string"
+          },
+          "tunnel_endpoint": {
+            "type": "string"
+          },
+          "user_id": {
+            "type": "string"
+          },
+          "workspace_id": {
+            "type": "string"
+          },
+          "project_id": {
+            "type": "string"
+          },
+          "cluster_id": {
+            "type": "string"
+          },
+          "plan": {
+            "type": "string"
+          },
+          "provider": {
+            "type": "string"
+          },
+          "region": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "type": {
+            "$ref": "#/components/schemas/TunnelType"
+          },
+          "publish": {
+            "type": "boolean"
+          },
+          "protocol": {
+            "$ref": "#/components/schemas/TunnelProtocol"
+          },
+          "labels": {
+            "$ref": "#/components/schemas/StringMap"
+          },
+          "geo_ip": {
+            "$ref": "#/components/schemas/StringArray"
+          },
+          "trusted_ips": {
+            "$ref": "#/components/schemas/StringArray"
+          },
+          "host": {
+            "type": "string"
+          },
+          "hostname": {
+            "type": "string"
+          },
+          "port": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 4294967295
+          },
+          "tls_mode": {
+            "$ref": "#/components/schemas/TlsMode"
+          },
+          "tls_alpns": {
+            "$ref": "#/components/schemas/StringArray"
+          },
+          "tls_min_version": {
+            "type": "string"
+          },
+          "tls_ciphers": {
+            "$ref": "#/components/schemas/StringArray"
+          },
+          "mtls_auth": {
+            "type": "boolean",
+            "description": "Require mTLS client authentication for published tunnel connections. Certificate admission is configured through mTLS credentials."
+          },
+          "http_version": {
+            "$ref": "#/components/schemas/HttpVersion"
+          },
+          "http_use_tls": {
+            "type": "boolean"
+          },
+          "upstream_tls": {
+            "type": "boolean"
+          },
+          "token_auth": {
+            "type": "boolean"
+          },
+          "rstream_auth": {
+            "type": "boolean"
+          },
+          "challenge_mode": {
+            "type": "boolean"
+          }
+        }
+      },
+      "TunnelFilter": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "type": {
+            "$ref": "#/components/schemas/TunnelType"
+          },
+          "status": {
+            "$ref": "#/components/schemas/RuntimeStatus"
+          },
+          "client_id": {
+            "type": "string"
+          },
+          "user_id": {
+            "type": "string"
+          },
+          "publish": {
+            "type": "boolean"
+          },
+          "protocol": {
+            "$ref": "#/components/schemas/TunnelProtocol"
+          },
+          "hostname": {
+            "type": "string"
+          },
+          "http_version": {
+            "$ref": "#/components/schemas/HttpVersion"
+          },
+          "labels": {
+            "$ref": "#/components/schemas/LabelFilter"
+          }
+        }
+      },
+      "TunnelListItem": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/Tunnel"
+          },
+          {
+            "$ref": "#/components/schemas/TunnelProjection"
+          }
+        ]
+      },
+      "TunnelProjection": {
+        "type": "object",
+        "additionalProperties": true,
+        "description": "Tunnel object projected by fine-grained list scopes. Fields are selected from the Tunnel schema by token metadata.scopes.tunnels.list.select."
+      },
+      "TunnelProtocol": {
+        "type": "string",
+        "enum": [
+          "http",
+          "tls",
+          "tcp",
+          "dtls",
+          "quic",
+          "webtty"
+        ]
+      },
+      "TunnelType": {
+        "type": "string",
+        "enum": [
+          "bytestream",
+          "datagram"
+        ]
+      },
+      "TlsMode": {
+        "type": "string",
+        "enum": [
+          "passthrough",
+          "terminated"
+        ]
+      },
+      "HttpVersion": {
+        "type": "string",
+        "enum": [
+          "http/1.1",
+          "h2",
+          "h2c",
+          "h3"
+        ]
+      },
+      "WebTTYCapabilities": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "managed_protocol",
+          "store_configured",
+          "session_listing",
+          "recording",
+          "replay",
+          "live_attach",
+          "control_transfer",
+          "e2e",
+          "implemented_transports",
+          "recording_modes",
+          "encryption_modes",
+          "required_permissions"
+        ],
+        "properties": {
+          "managed_protocol": {
+            "type": "boolean"
+          },
+          "store_configured": {
+            "type": "boolean"
+          },
+          "session_listing": {
+            "type": "boolean"
+          },
+          "recording": {
+            "type": "boolean"
+          },
+          "replay": {
+            "type": "boolean"
+          },
+          "live_attach": {
+            "type": "boolean"
+          },
+          "control_transfer": {
+            "type": "boolean"
+          },
+          "e2e": {
+            "type": "boolean"
+          },
+          "implemented_transports": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WebTTYTransport"
+            }
+          },
+          "recording_modes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WebTTYRecordingMode"
+            }
+          },
+          "encryption_modes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WebTTYEncryptionMode"
+            }
+          },
+          "required_permissions": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      },
+      "WebTTYContextMetadata": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "origin": {
+            "$ref": "#/components/schemas/WebTTYOrigin"
+          },
+          "origin_id": {
+            "type": "string"
+          },
+          "purpose": {
+            "type": "string"
+          },
+          "initiator_kind": {
+            "$ref": "#/components/schemas/WebTTYInitiatorKind"
+          },
+          "agent_name": {
+            "type": "string"
+          },
+          "agent_version": {
+            "type": "string"
+          },
+          "request_id": {
+            "type": "string"
+          },
+          "labels": {
+            "$ref": "#/components/schemas/StringMap"
+          }
+        }
+      },
+      "WebTTYCryptoMetadata": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "payload_suite": {
+            "type": "string"
+          },
+          "payload_key_id": {
+            "type": "string"
+          },
+          "nonce": {
+            "type": "string"
+          },
+          "key_envelope_suite": {
+            "type": "string"
+          },
+          "key_envelopes": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "recipient_key_id": {
+                  "type": "string"
+                },
+                "encapsulated_key": {
+                  "type": "string"
+                },
+                "wrapped_key": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "key_context": {
+            "oneOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "array",
+                "items": {}
+              },
+              {
+                "type": "object",
+                "additionalProperties": true
+              }
+            ]
+          },
+          "key_context_raw": {
+            "type": "string",
+            "description": "Base64url-encoded raw WebTTY key context bytes. Consumers that reconstruct E2E envelopes must use this field instead of normalized key_context."
+          }
+        }
+      },
+      "WebTTYKeyGrant": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "session_id",
+          "recipient_id",
+          "recipient_kind",
+          "crypto",
+          "created_at"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "session_id": {
+            "type": "string"
+          },
+          "recipient_id": {
+            "type": "string"
+          },
+          "recipient_kind": {
+            "type": "string"
+          },
+          "granted_by": {
+            "type": "string"
+          },
+          "crypto": {
+            "$ref": "#/components/schemas/WebTTYCryptoMetadata"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "revoked_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "WebTTYKeyGrantDecryptMaterial": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "session_id",
+          "recipient_id",
+          "recipient_kind",
+          "wrapped_key",
+          "crypto",
+          "created_at"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "session_id": {
+            "type": "string"
+          },
+          "recipient_id": {
+            "type": "string"
+          },
+          "recipient_kind": {
+            "type": "string"
+          },
+          "granted_by": {
+            "type": "string"
+          },
+          "wrapped_key": {
+            "type": "string",
+            "format": "byte"
+          },
+          "crypto": {
+            "$ref": "#/components/schemas/WebTTYCryptoMetadata"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "revoked_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "WebTTYParticipant": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "session_id",
+          "role",
+          "attached_at",
+          "controller"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "session_id": {
+            "type": "string"
+          },
+          "user_id": {
+            "type": "string"
+          },
+          "device_id": {
+            "type": "string"
+          },
+          "browser_id": {
+            "type": "string"
+          },
+          "role": {
+            "$ref": "#/components/schemas/WebTTYParticipantRole"
+          },
+          "attached_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "detached_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "controller": {
+            "type": "boolean"
+          },
+          "grant_state": {
+            "type": "string"
+          },
+          "attach_grant": {
+            "type": "string",
+            "format": "byte",
+            "description": "Short-lived grant returned by the attach endpoint. The client sends these bytes in the first WebTTY Attach protobuf message on the upgraded transport."
+          },
+          "attach_grant_expires_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "live": {
+            "$ref": "#/components/schemas/WebTTYParticipantLive"
+          }
+        }
+      },
+      "WebTTYParticipantLive": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "connected",
+          "controller"
+        ],
+        "description": "Runtime-only participant projection from the engine stream route. Database participant records are audit ledger entries; this object describes current live connectivity when a route exists.",
+        "properties": {
+          "connected": {
+            "type": "boolean"
+          },
+          "controller": {
+            "type": "boolean"
+          }
+        }
+      },
+      "WebTTYParticipantRole": {
+        "type": "string",
+        "enum": [
+          "controller",
+          "spectator"
+        ]
+      },
+      "WebTTYControlRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "session_id",
+          "requester_participant_id",
+          "status",
+          "created_at",
+          "updated_at"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "session_id": {
+            "type": "string"
+          },
+          "requester_participant_id": {
+            "type": "string"
+          },
+          "requester_user_id": {
+            "type": "string"
+          },
+          "approver_participant_id": {
+            "type": "string"
+          },
+          "approver_user_id": {
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/WebTTYControlRequestStatus"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "metadata": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "resolved_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "WebTTYControlRequestFilter": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "status": {
+            "$ref": "#/components/schemas/WebTTYControlRequestStatus"
+          },
+          "requester_user_id": {
+            "type": "string"
+          }
+        }
+      },
+      "WebTTYControlRequestStatus": {
+        "type": "string",
+        "enum": [
+          "pending",
+          "granted",
+          "refused",
+          "revoked",
+          "expired"
+        ]
+      },
+      "WebTTYEncryptionMode": {
+        "type": "string",
+        "enum": [
+          "managed",
+          "e2e"
+        ]
+      },
+      "WebTTYInitiatorKind": {
+        "type": "string",
+        "enum": [
+          "user",
+          "app",
+          "agent",
+          "service-account"
+        ]
+      },
+      "WebTTYOrigin": {
+        "type": "string",
+        "enum": [
+          "human",
+          "codex",
+          "api",
+          "automation",
+          "ci",
+          "scheduled-job"
+        ]
+      },
+      "WebTTYRecordingMode": {
+        "type": "string",
+        "enum": [
+          "recorded",
+          "private"
+        ]
+      },
+      "WebTTYSessionGroup": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "created_at",
+          "updated_at"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "workspace_id": {
+            "type": "string"
+          },
+          "project_id": {
+            "type": "string"
+          },
+          "initiator_user_id": {
+            "type": "string"
+          },
+          "context": {
+            "$ref": "#/components/schemas/WebTTYContextMetadata"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "closed_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "WebTTYSessionGroupFilter": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "initiator_user_id": {
+            "type": "string"
+          },
+          "origin": {
+            "$ref": "#/components/schemas/WebTTYOrigin"
+          },
+          "created_from": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "created_to": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "WebTTYSession": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "tunnel_id",
+          "status",
+          "session_mode",
+          "recording_mode",
+          "encryption_mode",
+          "started_at"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "workspace_id": {
+            "type": "string"
+          },
+          "project_id": {
+            "type": "string"
+          },
+          "cluster_id": {
+            "type": "string"
+          },
+          "server_id": {
+            "type": "string"
+          },
+          "tunnel_id": {
+            "type": "string"
+          },
+          "client_id": {
+            "type": "string"
+          },
+          "initiator_user_id": {
+            "type": "string"
+          },
+          "group_id": {
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/WebTTYSessionStatus"
+          },
+          "session_mode": {
+            "$ref": "#/components/schemas/WebTTYSessionMode"
+          },
+          "recording_mode": {
+            "$ref": "#/components/schemas/WebTTYRecordingMode"
+          },
+          "encryption_mode": {
+            "$ref": "#/components/schemas/WebTTYEncryptionMode"
+          },
+          "downstream_transport": {
+            "$ref": "#/components/schemas/WebTTYTransport"
+          },
+          "upstream_transport": {
+            "$ref": "#/components/schemas/WebTTYTransport"
+          },
+          "command_meta": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "context": {
+            "$ref": "#/components/schemas/WebTTYContextMetadata"
+          },
+          "started_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "ended_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "exit_code": {
+            "type": "integer"
+          },
+          "error_code": {
+            "type": "string"
+          },
+          "error_message": {
+            "type": "string"
+          },
+          "live": {
+            "$ref": "#/components/schemas/WebTTYSessionLive"
+          }
+        }
+      },
+      "WebTTYSessionLive": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "available",
+          "attachable",
+          "participant_count",
+          "has_upstream"
+        ],
+        "description": "Runtime-only session projection from the engine stream route. A persisted active session is not necessarily live or attachable. A live route can be available while attachable is false when the session transport is not supported by the participant stream contract.",
+        "properties": {
+          "available": {
+            "type": "boolean"
+          },
+          "attachable": {
+            "type": "boolean",
+            "description": "True only when the active engine route can accept a participant stream for this session transport."
+          },
+          "participant_count": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "controller_participant_id": {
+            "type": "string"
+          },
+          "has_upstream": {
+            "type": "boolean"
+          }
+        }
+      },
+      "WebTTYSessionEvent": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "session_id",
+          "seq",
+          "created_at",
+          "type"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "session_id": {
+            "type": "string"
+          },
+          "seq": {
+            "type": "string",
+            "pattern": "^[0-9]+$",
+            "description": "Decimal uint64 event sequence cursor."
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "type": {
+            "$ref": "#/components/schemas/WebTTYSessionEventType"
+          },
+          "direction": {
+            "$ref": "#/components/schemas/WebTTYEventDirection"
+          },
+          "stream_type": {
+            "$ref": "#/components/schemas/WebTTYStreamType"
+          },
+          "participant_id": {
+            "type": "string"
+          },
+          "payload_length": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "payload_ciphertext": {
+            "type": "string",
+            "format": "byte",
+            "description": "Base64-encoded encrypted payload chunk. Only populated when the caller has WebTTY session log access."
+          },
+          "payload_plaintext": {
+            "type": "string",
+            "format": "byte",
+            "description": "Base64-encoded plaintext payload chunk. Only populated for platform-managed recordings when the caller has WebTTY session log access. End-to-end encrypted sessions never expose plaintext from the engine."
+          },
+          "crypto": {
+            "description": "Payload crypto metadata. Only populated when the caller has WebTTY session log access.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/WebTTYCryptoMetadata"
+              }
+            ]
+          },
+          "prev_hash": {
+            "type": "string",
+            "format": "byte"
+          },
+          "hash": {
+            "type": "string",
+            "format": "byte"
+          },
+          "metadata": {
+            "type": "object",
+            "additionalProperties": true
+          }
+        }
+      },
+      "WebTTYSessionFilter": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "tunnel_id": {
+            "type": "string"
+          },
+          "user_id": {
+            "type": "string"
+          },
+          "group_id": {
+            "type": "string"
+          },
+          "origin": {
+            "$ref": "#/components/schemas/WebTTYOrigin"
+          },
+          "status": {
+            "$ref": "#/components/schemas/WebTTYSessionStatus"
+          },
+          "started_from": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "started_to": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "WebTTYSessionMode": {
+        "type": "string",
+        "enum": [
+          "interactive",
+          "non-interactive"
+        ]
+      },
+      "WebTTYSessionStatus": {
+        "type": "string",
+        "enum": [
+          "opening",
+          "active",
+          "closing",
+          "closed",
+          "errored"
+        ]
+      },
+      "WebTTYEventDirection": {
+        "type": "string",
+        "enum": [
+          "client_to_server",
+          "server_to_client",
+          "engine_internal"
+        ]
+      },
+      "WebTTYSessionEventType": {
+        "type": "string",
+        "enum": [
+          "open",
+          "ack",
+          "data",
+          "resize",
+          "close",
+          "error",
+          "participant",
+          "control",
+          "recording_state"
+        ]
+      },
+      "WebTTYStreamType": {
+        "type": "string",
+        "enum": [
+          "stdin",
+          "stdout",
+          "stderr"
+        ]
+      },
+      "WebTTYTransport": {
+        "type": "string",
+        "enum": [
+          "websocket",
+          "plain",
+          "webtransport"
+        ]
+      },
+      "WatchParams": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "clients": {
+            "$ref": "#/components/schemas/ClientFilter"
+          },
+          "tunnels": {
+            "$ref": "#/components/schemas/TunnelFilter"
+          }
+        }
+      },
+      "EngineDiscovery": {
+        "type": "object",
+        "required": [
+          "version",
+          "projectEndpoint",
+          "mtlsApiUrl",
+          "capabilities"
+        ],
+        "properties": {
+          "version": {
+            "type": "integer",
+            "const": 1
+          },
+          "projectEndpoint": {
+            "type": "string"
+          },
+          "mtlsApiUrl": {
+            "type": "string",
+            "format": "uri",
+            "example": "https://project.mtls.engine.example/api"
+          },
+          "capabilities": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "examples": [
+              [
+                "engine-api-mtls",
+                "turn-credentials-v2"
+              ]
+            ]
+          }
+        }
+      },
+      "CreateTURNCredentials": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "ttlSeconds": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 3600,
+            "default": 600
+          }
+        }
+      },
+      "ApiError": {
+        "type": "object",
+        "required": ["error"],
+        "properties": {
+          "error": { "type": "string" }
+        }
+      },
+      "TURNCredentials": {
+        "type": "object",
+        "required": [
+          "username",
+          "credential",
+          "urls",
+          "ttl"
+        ],
+        "properties": {
+          "username": {
+            "type": "string",
+            "maxLength": 512,
+            "description": "Opaque short-lived v2 issued identity. Do not parse in clients."
+          },
+          "credential": {
+            "type": "string",
+            "maxLength": 1024,
+            "description": "Short-lived TURN password."
+          },
+          "urls": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 16,
+            "items": {
+              "type": "string",
+              "maxLength": 2048
+            }
+          },
+          "ttl": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 3600,
+            "description": "Effective remaining lifetime in seconds, clipped to identity, source credential and certificate expiry."
+          }
+        }
+      }
+    },
+    "parameters": {
+      "ListClientsParams": {
+        "name": "params",
+        "in": "query",
+        "required": false,
+        "description": "JSON-encoded ListClientsParams object.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ListClientsParams"
+            },
+            "examples": {
+              "filterByAgent": {
+                "value": {
+                  "limit": 10,
+                  "filters": {
+                    "agent": "rstream",
+                    "channel": "stable"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "ListTunnelsParams": {
+        "name": "params",
+        "in": "query",
+        "required": false,
+        "description": "JSON-encoded ListTunnelsParams object.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ListTunnelsParams"
+            },
+            "examples": {
+              "filterByLabels": {
+                "value": {
+                  "filters": {
+                    "labels": {
+                      "service": "ssh",
+                      "env": "prod"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "ListWebTTYSessionsParams": {
+        "name": "params",
+        "in": "query",
+        "required": false,
+        "description": "JSON-encoded ListWebTTYSessionsParams object.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ListWebTTYSessionsParams"
+            },
+            "examples": {
+              "activeCodexSessions": {
+                "value": {
+                  "filters": {
+                    "origin": "codex",
+                    "status": "active"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "ListWebTTYSessionGroupsParams": {
+        "name": "params",
+        "in": "query",
+        "required": false,
+        "description": "JSON-encoded ListWebTTYSessionGroupsParams object.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ListWebTTYSessionGroupsParams"
+            },
+            "examples": {
+              "codexRuns": {
+                "value": {
+                  "filters": {
+                    "origin": "codex"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "ReadWebTTYSessionEventsParams": {
+        "name": "params",
+        "in": "query",
+        "required": false,
+        "description": "JSON-encoded ReadWebTTYSessionEventsParams object. A plain from_seq query parameter is also accepted for simple replay cursors.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ReadWebTTYSessionEventsParams"
+            },
+            "examples": {
+              "fromSequence": {
+                "value": {
+                  "from_seq": "100",
+                  "limit": 250
+                }
+              }
+            }
+          }
+        }
+      },
+      "ListWebTTYControlRequestsParams": {
+        "name": "params",
+        "in": "query",
+        "required": false,
+        "description": "JSON-encoded ListWebTTYControlRequestsParams object.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ListWebTTYControlRequestsParams"
+            },
+            "examples": {
+              "pendingRequests": {
+                "value": {
+                  "filters": {
+                    "status": "pending"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "WebTTYSessionID": {
+        "name": "session_id",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
+      },
+      "WebTTYParticipantID": {
+        "name": "participant_id",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
+      },
+      "WebTTYControlRequestID": {
+        "name": "request_id",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
+      },
+      "WebTTYSessionGroupID": {
+        "name": "group_id",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
+      },
+      "WatchParams": {
+        "name": "params",
+        "in": "query",
+        "required": false,
+        "description": "JSON-encoded WatchParams object. The same shape is accepted by SSE and WebSocket transports.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/WatchParams"
+            },
+            "examples": {
+              "watchTaggedTunnels": {
+                "value": {
+                  "clients": {
+                    "agent": "rstream"
+                  },
+                  "tunnels": {
+                    "labels": {
+                      "service": "ssh"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "responses": {
+      "BadRequest": {
+        "description": "Request parameters failed strict validation.",
+        "content": {
+          "text/plain": {
+            "schema": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "Forbidden": {
+        "description": "The token is valid but not authorized for the requested engine operation.",
+        "content": {
+          "text/plain": {
+            "schema": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "Unauthorized": {
+        "description": "No valid bearer or query token was provided.",
+        "content": {
+          "text/plain": {
+            "schema": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    }
+  },
+  "x-rstream-agent-authentication": {
+    "oauth_authorization_server_metadata": "https://rstream.io/.well-known/oauth-authorization-server",
+    "oauth_protected_resource_metadata": "https://rstream.io/.well-known/oauth-protected-resource",
+    "scope_selection": "Use x-rstream-required-rules to understand backend authorization checks. Choose OAuth scopes from x-rstream-permissions or use the task bundles in x-rstream-use-case-permissions."
+  },
+  "x-rstream-fine-grained-token-metadata": {
+    "description": "OAuth scopes authorize the coarse engine operation. Credential and token metadata can further restrict visible projects, tunnels, paths, filters, and selected fields.",
+    "list_scope": "metadata.scopes.tunnels.list",
+    "connect_scope": "metadata.scopes.tunnels.connect",
+    "create_scope": "metadata.scopes.tunnels.create"
+  },
+  "paths": {
+    "/api/health/live": {
+      "get": {
+        "tags": [
+          "Health"
+        ],
+        "summary": "Report whether the engine process is running.",
+        "operationId": "get_engine_liveness",
+        "description": "Authenticate on the exact project endpoint with a project credential authorized for tunnels.resources.read-only, or on the configured exact engine hostname with a health:read diagnostic credential. The same project permission can be supplied by a client certificate on the dedicated mTLS authority; diagnostic credentials remain limited to the diagnostic host. Community Edition accepts the local engine JWT on its exact base hostname instead of a project endpoint.",
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "diagnosticsBearerAuth": [
+              "health:read"
+            ]
+          },
+          {
+            "mutualTLS": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The engine process is running.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "status"
+                  ],
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "const": "live"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The bearer credential is missing or invalid."
+          },
+          "403": {
+            "description": "The project credential lacks tunnels.resources.read-only access."
+          },
+          "404": {
+            "description": "The request hostname is not an eligible project endpoint or configured diagnostic hostname."
+          }
+        }
+      }
+    },
+    "/api/health/ready": {
+      "get": {
+        "tags": [
+          "Health"
+        ],
+        "summary": "Report whether the engine can accept new work.",
+        "operationId": "get_engine_readiness",
+        "description": "Authenticate on the exact project endpoint with a project credential authorized for tunnels.resources.read-only, or on the configured exact engine hostname with a health:read diagnostic credential. The same project permission can be supplied by a client certificate on the dedicated mTLS authority; diagnostic credentials remain limited to the diagnostic host. Community Edition accepts the local engine JWT on its exact base hostname instead of a project endpoint.",
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "diagnosticsBearerAuth": [
+              "health:read"
+            ]
+          },
+          {
+            "mutualTLS": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The engine can accept new work.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "status"
+                  ],
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "const": "ready"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The bearer credential is missing or invalid."
+          },
+          "403": {
+            "description": "The project credential lacks tunnels.resources.read-only access."
+          },
+          "404": {
+            "description": "The request hostname is not an eligible project endpoint or configured diagnostic hostname."
+          },
+          "503": {
+            "description": "The engine is temporarily unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "status"
+                  ],
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "const": "unavailable"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/openapi.json": {
+      "get": {
+        "tags": [
+          "Discovery"
+        ],
+        "summary": "Return this OpenAPI description.",
+        "operationId": "get_engine_openapi",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "OpenAPI document.",
+            "content": {
+              "application/vnd.oai.openapi+json;version=3.1": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/custom-domains/{claim_id}/certificate": {
+      "post": {
+        "tags": [
+          "Custom domains"
+        ],
+        "summary": "Ensure the certificate for a verified custom domain.",
+        "description": "Starts or joins certificate provisioning for a claim that belongs to the authenticated project and cluster. A 202 response means provisioning continues after this request. A short-lived Control plane auth proof may instead carry account.projects.read-write, with a current workspace owner or admin role and the original source and project boundary. This permission does not grant tunnel publishing, connection or inventory access.",
+        "operationId": "ensure_custom_domain_certificate",
+        "parameters": [
+          {
+            "name": "claim_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "mutualTLS": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The certificate is ready.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "status"
+                  ],
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "const": "ready"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "Certificate provisioning is in progress.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "status"
+                  ],
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "const": "provisioning"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "description": "No matching claim belongs to the authenticated project and cluster."
+          },
+          "409": {
+            "description": "The claim changed while provisioning was in progress."
+          },
+          "503": {
+            "description": "The claim store or certificate manager is unavailable."
+          }
+        },
+        "x-rstream-required-rules": [
+          {
+            "resource": "engine.tunnels",
+            "action": "create"
+          }
+        ],
+        "x-rstream-control-plane-required-rules": [
+          {
+            "resource": "api.projects",
+            "action": "update"
+          }
+        ]
+      }
+    },
+    "/api/custom-domains/{claim_id}": {
+      "patch": {
+        "tags": [
+          "Custom domains"
+        ],
+        "summary": "Refresh a custom-domain claim in the local certificate cache.",
+        "description": "Reloads a verified claim after its serving settings change. Certificate issuance and storage are not performed by this operation. A short-lived Control plane auth proof may instead carry account.projects.read-write, with a current workspace owner or admin role and the original source and project boundary. This permission does not grant tunnel publishing, connection or inventory access.",
+        "operationId": "refresh_custom_domain_claim",
+        "parameters": [
+          {
+            "name": "claim_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "mutualTLS": []
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "The local claim cache was refreshed."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "description": "No matching claim belongs to the authenticated project and cluster."
+          },
+          "409": {
+            "description": "The claim was refreshed but offline pages are disabled by deployment configuration."
+          },
+          "503": {
+            "description": "The claim store or local certificate cache is unavailable."
+          }
+        },
+        "x-rstream-required-rules": [
+          {
+            "resource": "engine.tunnels",
+            "action": "create"
+          }
+        ],
+        "x-rstream-control-plane-required-rules": [
+          {
+            "resource": "api.projects",
+            "action": "update"
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "Custom domains"
+        ],
+        "summary": "Invalidate local routes for a deleted custom-domain claim.",
+        "description": "Removes active local tunnels associated with a claim that belongs to the authenticated project and cluster. The control plane calls this endpoint before deleting the claim; database authorization remains the source of truth when the engine is unreachable. A short-lived Control plane auth proof may instead carry account.projects.read-write, with a current workspace owner or admin role and the original source and project boundary. This permission does not grant tunnel publishing, connection or inventory access.",
+        "operationId": "invalidate_custom_domain_claim",
+        "parameters": [
+          {
+            "name": "claim_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "mutualTLS": []
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Matching local routes were invalidated."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "description": "No matching claim belongs to the authenticated project and cluster."
+          },
+          "503": {
+            "description": "The claim store is unavailable."
+          }
+        },
+        "x-rstream-required-rules": [
+          {
+            "resource": "engine.tunnels",
+            "action": "delete"
+          }
+        ],
+        "x-rstream-control-plane-required-rules": [
+          {
+            "resource": "api.projects",
+            "action": "update"
+          }
+        ]
+      }
+    },
+    "/api/tcp-addresses/{port}": {
+      "delete": {
+        "tags": [
+          "Published TCP"
+        ],
+        "summary": "Invalidate a released reserved TCP address.",
+        "description": "Stops an active local tunnel using a reserved port released by the authenticated project. The operation is idempotent so control-plane retries are safe; quarantine and tunnel admission remain the source of truth when the engine is unreachable. A short-lived Control plane auth proof may instead carry account.projects.read-write, with a current workspace owner or admin role and the original source and project boundary. This permission does not grant tunnel publishing, connection or inventory access.",
+        "operationId": "invalidate_reserved_tcp_address",
+        "parameters": [
+          {
+            "name": "port",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 65535
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "mutualTLS": []
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "The matching local tunnel was stopped or no matching tunnel was active."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "description": "The port path parameter is invalid."
+          }
+        },
+        "x-rstream-required-rules": [
+          {
+            "resource": "engine.tunnels",
+            "action": "delete"
+          }
+        ],
+        "x-rstream-control-plane-required-rules": [
+          {
+            "resource": "api.projects",
+            "action": "update"
+          }
+        ]
+      }
+    },
+    "/api/clients": {
+      "get": {
+        "tags": [
+          "Runtime inventory"
+        ],
+        "summary": "List visible engine clients.",
+        "operationId": "list_engine_clients",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ListClientsParams"
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "mutualTLS": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Visible clients. Authorization list scopes filter objects and select fields; a denied category returns 403.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Client"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        },
+        "x-rstream-required-rules": [
+          {
+            "resource": [
+              "engine.tunnels",
+              "engine.streams"
+            ],
+            "action": "read"
+          }
+        ],
+        "x-rstream-token-scope": "resources.tunnels.scopes.clients.list"
+      }
+    },
+    "/api/tunnels": {
+      "get": {
+        "tags": [
+          "Runtime inventory"
+        ],
+        "summary": "List visible engine tunnels.",
+        "operationId": "list_engine_tunnels",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ListTunnelsParams"
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "mutualTLS": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Visible tunnels. Authorization list scopes filter objects and select fields; a denied category returns 403.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/TunnelListItem"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        },
+        "x-rstream-required-rules": [
+          {
+            "resource": [
+              "engine.tunnels",
+              "engine.streams"
+            ],
+            "action": "read"
+          }
+        ],
+        "x-rstream-token-scope": "resources.tunnels.scopes.tunnels.list"
+      }
+    },
+    "/api/webtty/capabilities": {
+      "get": {
+        "tags": [
+          "WebTTY managed"
+        ],
+        "summary": "Return managed WebTTY capabilities for this engine.",
+        "operationId": "get_webtty_capabilities",
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "mutualTLS": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Managed WebTTY capability flags and permission names.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WebTTYCapabilities"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
+        }
+      }
+    },
+    "/api/webtty/groups": {
+      "get": {
+        "tags": [
+          "WebTTY managed"
+        ],
+        "summary": "List visible managed WebTTY session groups.",
+        "operationId": "list_webtty_session_groups",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ListWebTTYSessionGroupsParams"
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "mutualTLS": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Visible managed WebTTY session groups.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/WebTTYSessionGroup"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "501": {
+            "description": "Managed WebTTY is not available in this edition."
+          },
+          "503": {
+            "description": "Managed WebTTY storage is not configured."
+          }
+        },
+        "x-rstream-required-rules": [
+          {
+            "resource": "engine.webtty.sessions",
+            "action": "read"
+          }
+        ]
+      }
+    },
+    "/api/webtty/sessions/{session_id}/participants/{participant_id}": {
+      "post": {
+        "tags": [
+          "WebTTY managed"
+        ],
+        "summary": "Close a managed WebTTY participant coordination record.",
+        "operationId": "detach_webtty_session_participant",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/WebTTYSessionID"
+          },
+          {
+            "$ref": "#/components/parameters/WebTTYParticipantID"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DetachWebTTYParticipantRequest"
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "mutualTLS": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The participant coordination record was closed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WebTTYParticipant"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "description": "The session or participant does not exist or is not visible to the caller."
+          },
+          "501": {
+            "description": "Managed WebTTY is not available in this edition."
+          },
+          "503": {
+            "description": "Managed WebTTY storage is not configured."
+          }
+        },
+        "x-rstream-required-rules": [
+          {
+            "resource": "engine.webtty.sessions",
+            "action": "read"
+          },
+          {
+            "resource": "engine.webtty.sessions",
+            "action": "write",
+            "description": "Required only when detaching another user's participant."
+          }
+        ]
+      }
+    },
+    "/api/webtty/groups/{group_id}": {
+      "get": {
+        "tags": [
+          "WebTTY managed"
+        ],
+        "summary": "Read one visible managed WebTTY session group.",
+        "operationId": "get_webtty_session_group",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/WebTTYSessionGroupID"
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "mutualTLS": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Managed WebTTY session group metadata.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WebTTYSessionGroup"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "description": "The group does not exist or is not visible to the caller."
+          },
+          "501": {
+            "description": "Managed WebTTY is not available in this edition."
+          },
+          "503": {
+            "description": "Managed WebTTY storage is not configured."
+          }
+        },
+        "x-rstream-required-rules": [
+          {
+            "resource": "engine.webtty.sessions",
+            "action": "read"
+          }
+        ]
+      }
+    },
+    "/api/webtty/sessions": {
+      "get": {
+        "tags": [
+          "WebTTY managed"
+        ],
+        "summary": "List visible managed WebTTY sessions.",
+        "operationId": "list_webtty_sessions",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ListWebTTYSessionsParams"
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "mutualTLS": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Visible managed WebTTY sessions.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/WebTTYSession"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "501": {
+            "description": "Managed WebTTY is not available in this edition.",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Managed WebTTY storage is not configured.",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "x-rstream-required-rules": [
+          {
+            "resource": "engine.webtty.sessions",
+            "action": "read"
+          }
+        ]
+      }
+    },
+    "/api/webtty/sessions/{session_id}": {
+      "get": {
+        "tags": [
+          "WebTTY managed"
+        ],
+        "summary": "Read one visible managed WebTTY session.",
+        "operationId": "get_webtty_session",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/WebTTYSessionID"
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "mutualTLS": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Managed WebTTY session metadata.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WebTTYSession"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "description": "The session does not exist or is not visible to the caller."
+          },
+          "501": {
+            "description": "Managed WebTTY is not available in this edition."
+          },
+          "503": {
+            "description": "Managed WebTTY storage is not configured."
+          }
+        },
+        "x-rstream-required-rules": [
+          {
+            "resource": "engine.webtty.sessions",
+            "action": "read"
+          }
+        ]
+      }
+    },
+    "/api/webtty/sessions/{session_id}/participants/{participant_id}/stream": {
+      "get": {
+        "tags": [
+          "WebTTY managed"
+        ],
+        "summary": "Upgrade a participant to the live WebTTY transport.",
+        "operationId": "open_webtty_session_participant_stream",
+        "description": "Authorizes an existing participant and performs an HTTP/1.1 WebSocket upgrade. After the 101 response, the client must send a WebTTY Attach protobuf message containing the short-lived attach grant returned by the participant attach endpoint. If the grant is accepted, the connection carries WebTTY protobuf messages over WebSocket; terminal input and output are not exposed as a JSON or HTTP streaming API. The participant stream is independent of the active session's original WebTTY transport.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/WebTTYSessionID"
+          },
+          {
+            "$ref": "#/components/parameters/WebTTYParticipantID"
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "mutualTLS": []
+          }
+        ],
+        "responses": {
+          "101": {
+            "description": "The participant stream was upgraded to WebSocket."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "description": "The session or participant does not exist or is not visible to the caller."
+          },
+          "409": {
+            "description": "The session is not active or no live stream route is available."
+          },
+          "426": {
+            "description": "A WebSocket upgrade is required."
+          },
+          "501": {
+            "description": "The requested live stream transport is not supported by this engine or edition."
+          },
+          "503": {
+            "description": "Managed WebTTY storage or live attach routing is not configured."
+          }
+        },
+        "x-rstream-required-rules": [
+          {
+            "resource": "engine.webtty.sessions",
+            "action": "read"
+          }
+        ]
+      }
+    },
+    "/api/webtty/sessions/{session_id}/participants": {
+      "get": {
+        "tags": [
+          "WebTTY managed"
+        ],
+        "summary": "List participants attached to a managed WebTTY session.",
+        "operationId": "list_webtty_session_participants",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/WebTTYSessionID"
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "mutualTLS": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Visible managed WebTTY session participants.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/WebTTYParticipant"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "description": "The session does not exist or is not visible to the caller."
+          },
+          "501": {
+            "description": "Managed WebTTY is not available in this edition."
+          },
+          "503": {
+            "description": "Managed WebTTY storage is not configured."
+          }
+        },
+        "x-rstream-required-rules": [
+          {
+            "resource": "engine.webtty.sessions",
+            "action": "read"
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "WebTTY managed"
+        ],
+        "summary": "Record participant coordination state for an active managed WebTTY session.",
+        "operationId": "attach_webtty_session_participant",
+        "description": "This records participant coordination state after verifying that the durable session is attachable and the engine currently owns a live WebTTY stream route. Live terminal stream attach is advertised separately through the capabilities endpoint.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/WebTTYSessionID"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AttachWebTTYParticipantRequest"
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "mutualTLS": []
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "The participant coordination record was created.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WebTTYParticipant"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "description": "The session does not exist or is not visible to the caller."
+          },
+          "409": {
+            "description": "The session is no longer attachable or no live WebTTY stream route is available."
+          },
+          "501": {
+            "description": "Managed WebTTY is not available in this edition."
+          },
+          "503": {
+            "description": "Managed WebTTY storage or live routing is not configured."
+          }
+        },
+        "x-rstream-required-rules": [
+          {
+            "resource": "engine.webtty.sessions",
+            "action": "read"
+          }
+        ]
+      }
+    },
+    "/api/webtty/sessions/{session_id}/control-requests": {
+      "get": {
+        "tags": [
+          "WebTTY managed"
+        ],
+        "summary": "List managed WebTTY control requests for a session.",
+        "operationId": "list_webtty_control_requests",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/WebTTYSessionID"
+          },
+          {
+            "$ref": "#/components/parameters/ListWebTTYControlRequestsParams"
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "mutualTLS": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Control requests visible to the caller.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/WebTTYControlRequest"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "description": "The session does not exist or is not visible to the caller."
+          },
+          "501": {
+            "description": "Managed WebTTY is not available in this edition."
+          },
+          "503": {
+            "description": "Managed WebTTY storage is not configured."
+          }
+        },
+        "x-rstream-required-rules": [
+          {
+            "resource": "engine.webtty.sessions",
+            "action": "read"
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "WebTTY managed"
+        ],
+        "summary": "Record a managed WebTTY control request for a participant.",
+        "operationId": "create_webtty_control_request",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/WebTTYSessionID"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateWebTTYControlRequest"
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "mutualTLS": []
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "A pending control coordination record was created.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WebTTYControlRequest"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "description": "The session or participant does not exist or is not visible to the caller."
+          },
+          "409": {
+            "description": "The session is not attachable, no live WebTTY stream route is available, the participant is not connected, or the participant already controls the session."
+          },
+          "501": {
+            "description": "Managed WebTTY is not available in this edition."
+          },
+          "503": {
+            "description": "Managed WebTTY storage or live routing is not configured."
+          }
+        },
+        "x-rstream-required-rules": [
+          {
+            "resource": "engine.webtty.sessions",
+            "action": [
+              "read",
+              "write"
+            ]
+          }
+        ]
+      }
+    },
+    "/api/webtty/sessions/{session_id}/control-requests/{request_id}": {
+      "post": {
+        "tags": [
+          "WebTTY managed"
+        ],
+        "summary": "Resolve a managed WebTTY control coordination request.",
+        "operationId": "resolve_webtty_control_request",
+        "description": "Granting a request first verifies that the requester is connected to the live WebTTY stream route, then updates the controller participant atomically in managed storage and in the route. The terminal data-plane control-transfer capability remains advertised separately.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/WebTTYSessionID"
+          },
+          {
+            "$ref": "#/components/parameters/WebTTYControlRequestID"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResolveWebTTYControlRequest"
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "mutualTLS": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The control request was resolved.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WebTTYControlRequest"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "description": "The session, request, or approver participant does not exist or is not visible to the caller."
+          },
+          "409": {
+            "description": "The session is not attachable, no live WebTTY stream route is available for a grant, the requester or approver participant is not connected, the approver participant is not the current controller, or the request is no longer actionable."
+          },
+          "501": {
+            "description": "Managed WebTTY is not available in this edition."
+          },
+          "503": {
+            "description": "Managed WebTTY storage or live routing is not configured."
+          }
+        },
+        "x-rstream-required-rules": [
+          {
+            "resource": "engine.webtty.sessions",
+            "action": [
+              "read",
+              "write"
+            ]
+          }
+        ]
+      }
+    },
+    "/api/webtty/sessions/{session_id}/events": {
+      "get": {
+        "tags": [
+          "WebTTY managed"
+        ],
+        "summary": "Read encrypted managed WebTTY session events.",
+        "operationId": "read_webtty_session_events",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/WebTTYSessionID"
+          },
+          {
+            "$ref": "#/components/parameters/ReadWebTTYSessionEventsParams"
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "mutualTLS": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Managed WebTTY session events. Payload ciphertext and crypto metadata are returned to callers with WebTTY session log access. Platform-managed recordings may also include plaintext payload chunks for authorized log callers; end-to-end encrypted sessions never expose plaintext from the engine.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/WebTTYSessionEvent"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "description": "The session does not exist or is not visible to the caller."
+          },
+          "501": {
+            "description": "Managed WebTTY is not available in this edition."
+          },
+          "503": {
+            "description": "Managed WebTTY storage is not configured."
+          }
+        },
+        "x-rstream-required-rules": [
+          {
+            "resource": "engine.webtty.sessions",
+            "action": "read"
+          },
+          {
+            "resource": "engine.webtty.logs",
+            "action": "read"
+          }
+        ]
+      }
+    },
+    "/api/webtty/sessions/{session_id}/key-grants": {
+      "get": {
+        "tags": [
+          "WebTTY managed"
+        ],
+        "summary": "List WebTTY key grant metadata for a managed session.",
+        "operationId": "list_webtty_session_key_grants",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/WebTTYSessionID"
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "mutualTLS": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Key grant metadata for callers with WebTTY session log access. Wrapped session keys are never exposed by this metadata endpoint.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/WebTTYKeyGrant"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "description": "The session does not exist or is not visible to the caller."
+          },
+          "501": {
+            "description": "Managed WebTTY is not available in this edition."
+          },
+          "503": {
+            "description": "Managed WebTTY storage is not configured."
+          }
+        },
+        "x-rstream-required-rules": [
+          {
+            "resource": "engine.webtty.sessions",
+            "action": "read"
+          },
+          {
+            "resource": "engine.webtty.logs",
+            "action": "read"
+          }
+        ]
+      }
+    },
+    "/api/webtty/sessions/{session_id}/key-grants/decrypt-material": {
+      "get": {
+        "tags": [
+          "WebTTY managed"
+        ],
+        "summary": "List WebTTY key grant decrypt material for a managed session.",
+        "operationId": "list_webtty_session_key_grant_decrypt_material",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/WebTTYSessionID"
+          },
+          {
+            "name": "recipient_id",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "recipient_kind",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "mutualTLS": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Key grant decrypt material for callers with WebTTY session log access. Plaintext terminal payloads are never exposed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/WebTTYKeyGrantDecryptMaterial"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "description": "The session does not exist or is not visible to the caller."
+          },
+          "501": {
+            "description": "Managed WebTTY is not available in this edition."
+          },
+          "503": {
+            "description": "Managed WebTTY storage is not configured."
+          }
+        },
+        "x-rstream-required-rules": [
+          {
+            "resource": "engine.webtty.sessions",
+            "action": "read"
+          },
+          {
+            "resource": "engine.webtty.logs",
+            "action": "read"
+          }
+        ]
+      }
+    },
+    "/api/sse": {
+      "get": {
+        "tags": [
+          "Runtime watch"
+        ],
+        "summary": "Subscribe to visible engine state through Server-Sent Events.",
+        "operationId": "watch_engine_events_sse",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/WatchParams"
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "queryToken": []
+          },
+          {
+            "mutualTLS": []
+          }
+        ],
+        "x-rstream-event-schema": "#/components/schemas/Event",
+        "responses": {
+          "200": {
+            "description": "SSE stream. Each event is emitted as a data line containing a JSON Event object.",
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        },
+        "x-rstream-required-rules": [
+          {
+            "resource": [
+              "engine.tunnels",
+              "engine.streams"
+            ],
+            "action": "read"
+          }
+        ],
+        "description": "The snapshot and lifecycle events contain only authorized inventory. A denied category is empty; watch remains usable when either category is allowed. Objects leaving visibility produce deletion of their previous projection. Without a selected id, inventory changes replace the snapshot."
+      }
+    },
+    "/api/websocket": {
+      "get": {
+        "tags": [
+          "Runtime watch"
+        ],
+        "summary": "Subscribe to visible engine state through a WebSocket upgrade.",
+        "operationId": "watch_engine_events_websocket",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/WatchParams"
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "queryToken": []
+          },
+          {
+            "mutualTLS": []
+          }
+        ],
+        "x-rstream-event-schema": "#/components/schemas/Event",
+        "responses": {
+          "101": {
+            "description": "WebSocket connection accepted. Frames contain JSON Event objects."
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        },
+        "x-rstream-required-rules": [
+          {
+            "resource": [
+              "engine.tunnels",
+              "engine.streams"
+            ],
+            "action": "read"
+          }
+        ],
+        "description": "The snapshot and lifecycle events contain only authorized inventory. A denied category is empty; watch remains usable when either category is allowed. Objects leaving visibility produce deletion of their previous projection. Without a selected id, inventory changes replace the snapshot."
+      }
+    },
+    "/.well-known/rstream/engine": {
+      "get": {
+        "tags": [
+          "Discovery"
+        ],
+        "summary": "Discover the dedicated project mTLS API.",
+        "operationId": "get_engine_discovery",
+        "description": "Anonymous GET on the ordinary project Engine authority. Follow the returned HTTPS URL; do not infer an mTLS hostname. Cache per client using Cache-Control (normally one hour). No certificate, bearer token, cookie or redirect is required. Available only where an explicit EE mapping is configured.",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Project-bound discovery. Capabilities describe enabled server features; callers still need the corresponding rights.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string"
+                },
+                "example": "public, max-age=3600"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EngineDiscovery"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Dedicated mTLS API is not configured on this authority."
+          }
+        }
+      }
+    },
+    "/api/turn-server/credentials": {
+      "post": {
+        "tags": [
+          "TURN"
+        ],
+        "summary": "Issue short-lived project TURN credentials.",
+        "operationId": "create_engine_turn_credentials",
+        "parameters": [
+          {
+            "name": "API-Version",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "const": "1",
+              "default": "1"
+            }
+          }
+        ],
+        "description": "EE managed projects. Same request and response contract as Control plane project TURN issuance. Empty body is valid. Issued credentials require turn.credentials.create only; turn.relay.allocate applies to local PAT/APP derivation. Issuance does not allocate a relay and does not bypass relay quotas or revocation checks.",
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "mutualTLS": []
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateTURNCredentials"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Short-lived project TURN credentials.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string"
+                },
+                "example": "no-store"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TURNCredentials"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed, unknown or out-of-range request fields; body exceeds 4 KiB.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string"
+                },
+                "example": "no-store"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ApiError" }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, invalid, expired or mixed authentication proofs.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string"
+                },
+                "example": "no-store"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ApiError" }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing turn.credentials.create permission, workspace membership or project resource scope.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string"
+                },
+                "example": "no-store"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ApiError" }
+              }
+            }
+          },
+          "404": {
+            "description": "Project not found.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string"
+                },
+                "example": "no-store"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ApiError" }
+              }
+            }
+          },
+          "406": {
+            "description": "Unsupported API version.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string"
+                },
+                "example": "no-store"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Project or serving infrastructure is inactive.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string"
+                },
+                "example": "no-store"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ApiError" }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded; do not retry through another issuer.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string"
+                },
+                "example": "no-store"
+              }
+            }
+          },
+          "503": {
+            "description": "Authentication backend, serving metadata or issued keyring unavailable.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string"
+                },
+                "example": "no-store"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ApiError" }
+              }
+            }
+          }
+        },
+        "x-rstream-required-rules": [
+          {
+            "resource": "engine.turn-server.credentials",
+            "action": "create"
+          }
+        ]
+      }
+    }
+  },
+  "x-rstream-permissions": {
+    "tunnels.resources.read-only": {
+      "name": "Discovery: Read-Only",
+      "description": "Read active clients, active tunnels, and live state events.",
+      "rules": [
+        {
+          "resource": [
+            "engine.tunnels",
+            "engine.streams"
+          ],
+          "action": "read"
+        }
+      ]
+    },
+    "tunnels.tunnels.create-delete": {
+      "name": "Tunnels: Create and Delete",
+      "description": "Create and close tunnels through the CLI, SDK, or engine control channel.",
+      "rules": [
+        {
+          "resource": "engine.tunnels",
+          "action": [
+            "create",
+            "delete"
+          ]
+        }
+      ]
+    },
+    "tunnels.streams.create-delete": {
+      "name": "Connections: Create and Delete",
+      "description": "Open and close private tunnel streams and WebTTY connections.",
+      "rules": [
+        {
+          "resource": "engine.streams",
+          "action": [
+            "create",
+            "delete"
+          ]
+        }
+      ]
+    },
+    "webtty.sessions.read-only": {
+      "name": "WebTTY Sessions: Read-Only",
+      "description": "List managed WebTTY sessions, participants, replay state, and join as a spectator.",
+      "rules": [
+        {
+          "resource": "engine.webtty.sessions",
+          "action": "read"
+        }
+      ]
+    },
+    "webtty.sessions.read-write": {
+      "name": "WebTTY Sessions: Read and Write",
+      "description": "Create managed WebTTY sessions and coordinate control requests for active sessions.",
+      "rules": [
+        {
+          "resource": "engine.webtty.sessions",
+          "action": [
+            "read",
+            "write"
+          ]
+        }
+      ]
+    },
+    "webtty.logs.read-only": {
+      "name": "WebTTY Session Logs: Read-Only",
+      "description": "Read managed WebTTY session logs. End-to-end encrypted content still requires trusted local key material.",
+      "rules": [
+        {
+          "resource": "engine.webtty.sessions",
+          "action": "read"
+        },
+        {
+          "resource": "engine.webtty.logs",
+          "action": "read"
+        }
+      ]
+    },
+    "turn.credentials.create": {
+      "name": "TURN Credentials: Create",
+      "description": "Issue short-lived TURN credentials through either the Control plane or Engine API.",
+      "rules": [
+        {
+          "resource": [
+            "api.turn-server.credentials",
+            "engine.turn-server.credentials"
+          ],
+          "action": "create"
+        }
+      ]
+    },
+    "account.projects.read-only": {
+      "name": "Projects: Read-Only",
+      "description": "Read managed tunnel projects through the Control plane.",
+      "rules": [
+        {
+          "resource": "api.projects",
+          "action": "read"
+        }
+      ]
+    },
+    "account.projects.read-write": {
+      "name": "Projects: Read and Write",
+      "description": "Manage tunnel projects through the Control plane. A short-lived project proof also permits domain and reserved-address administration by a current workspace owner or admin.",
+      "rules": [
+        {
+          "resource": "api.projects",
+          "action": [
+            "read",
+            "create",
+            "update",
+            "delete",
+            "transfer"
+          ]
+        }
+      ]
+    }
+  },
+  "x-rstream-use-case-permissions": {
+    "inspect-engine-state": [
+      "tunnels.resources.read-only"
+    ],
+    "expose-service-from-cli": [
+      "tunnels.resources.read-only",
+      "tunnels.tunnels.create-delete"
+    ],
+    "connect-private-tunnel": [
+      "tunnels.resources.read-only",
+      "tunnels.streams.create-delete"
+    ],
+    "run-tunnel-webtty": [
+      "tunnels.resources.read-only",
+      "tunnels.tunnels.create-delete",
+      "tunnels.streams.create-delete"
+    ],
+    "join-managed-webtty": [
+      "webtty.sessions.read-only"
+    ],
+    "control-managed-webtty": [
+      "webtty.sessions.read-write"
+    ],
+    "read-managed-webtty-recordings": [
+      "webtty.logs.read-only"
+    ]
+  }
+}
