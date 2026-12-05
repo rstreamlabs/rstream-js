@@ -18,6 +18,20 @@ test("engineOpenApiDocument exposes the engine automation contract", () => {
   assert.ok(engineOpenApiDocument["x-rstream-use-case-permissions"]);
 });
 
+test("native Engine OpenAPI preserves the published operation identifiers", () => {
+  for (const [path, method, operationId] of [
+    ["/.well-known/rstream/engine", "get", "get_engine_discovery"],
+    ["/api/turn-server/credentials", "post", "create_engine_turn_credentials"],
+    ["/api/openapi.json", "get", "get_engine_openapi"],
+    ["/api/clients", "get", "list_engine_clients"],
+    ["/api/tunnels", "get", "list_engine_tunnels"],
+    ["/api/sse", "get", "watch_engine_events_sse"],
+    ["/api/websocket", "get", "watch_engine_events_websocket"],
+  ]) {
+    assert.equal(engineOpenApiDocument.paths[path][method].operationId, operationId);
+  }
+});
+
 test("engine OpenAPI WebTTY use cases separate tunnel and managed workflows", () => {
   const permissions = engineOpenApiDocument["x-rstream-permissions"];
   const useCases = engineOpenApiDocument["x-rstream-use-case-permissions"];
