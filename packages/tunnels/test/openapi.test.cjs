@@ -102,20 +102,31 @@ test("client and tunnel inventories expose symmetric list scope contracts", () =
   }
 });
 
-test("engine OpenAPI does not advertise query-string bearer tokens", () => {
-  assert.equal(
-    engineOpenApiDocument.components.securitySchemes.queryToken,
-    undefined,
+test("the native Engine contract limits query tokens to watch operations", () => {
+  assert.equal(engineOpenApiDocument.components.securitySchemes.queryToken.in, "query");
+  const paths = Object.entries(engineOpenApiDocument.paths).flatMap(([path, item]) =>
+    Object.values(item)
+      .filter((operation) => operation.security?.some((policy) => "queryToken" in policy))
+      .map(() => path),
   );
-  for (const path of [
-    "/api/clients",
-    "/api/tunnels",
-    "/api/sse",
-    "/api/websocket",
-  ]) {
-    const operation = engineOpenApiDocument.paths[path].get;
-    assert.deepEqual(operation.security, [{ bearerAuth: [] }, { mutualTLS: [] }]);
+  assert.deepEqual(paths.sort(), ["/api/sse", "/api/websocket"]);
+  for (const path of ["/api/clients", "/api/tunnels"]) {
+    assert.deepEqual(engineOpenApiDocument.paths[path].get.security, [
+      { bearerAuth: [] },
+      { mutualTLS: [] },
+    ]);
   }
+});
+
+test("engine OpenAPI includes the native health and managed session operations", () => {
+  for (const path of ["/api/health/live", "/api/health/ready", "/api/webtty/sessions"]) {
+    assert.ok(engineOpenApiDocument.paths[path]?.get, path);
+  }
+  assert.equal(
+    engineOpenApiDocument.paths["/api/turn-server/credentials"].post
+      .responses["400"].content["application/json"].schema.$ref,
+    "#/components/schemas/ApiError",
+  );
 });
 
 test("engine list and watch operations document JSON params", () => {
