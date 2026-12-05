@@ -3431,6 +3431,14 @@
         ],
         "summary": "Issue short-lived project TURN credentials.",
         "operationId": "create_engine_turn_credentials",
+        "parameters": [
+          {
+            "name": "API-Version",
+            "in": "header",
+            "required": false,
+            "schema": { "type": "string", "const": "1", "default": "1" }
+          }
+        ],
         "description": "EE managed projects. Same request and response contract as Control plane project TURN issuance. Empty body is valid. Issued credentials require turn.credentials.create only; turn.relay.allocate applies to local PAT/APP derivation. Issuance does not allocate a relay and does not bypass relay quotas or revocation checks.",
         "security": [
           {
@@ -3530,6 +3538,16 @@
             "content": {
               "application/json": {
                 "schema": { "$ref": "#/components/schemas/ApiError" }
+              }
+            }
+          },
+          "406": {
+            "description": "Unsupported API version.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
               }
             }
           },
