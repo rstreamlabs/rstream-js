@@ -5,6 +5,11 @@ const test = require("node:test");
 
 const engineOpenApiDocument = require("../dist/openapi.js").engineOpenApiDocument;
 
+test("the built OpenAPI export matches the native Engine snapshot", () => {
+  const snapshot = require("../src/engine-openapi.json");
+  assert.deepEqual(engineOpenApiDocument, snapshot);
+});
+
 test("engineOpenApiDocument exposes the engine automation contract", () => {
   assert.equal(engineOpenApiDocument.openapi, "3.1.0");
   assert.ok(engineOpenApiDocument.paths["/api/clients"]);

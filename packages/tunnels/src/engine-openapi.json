@@ -216,7 +216,8 @@
             "format": "date-time"
           },
           "object": {
-            "oneOf": [
+            "description": "Event payloads may share fields when resource permissions project a subset of the inventory.",
+            "anyOf": [
               {
                 "$ref": "#/components/schemas/InitialState"
               },
@@ -465,8 +466,11 @@
         }
       },
       "Tunnel": {
-        "type": "object",
-        "additionalProperties": false,
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/TunnelFields"
+          }
+        ],
         "required": [
           "id",
           "status",
@@ -476,10 +480,16 @@
           "mtls_auth",
           "http_use_tls",
           "upstream_tls",
+          "datagram_guaranteed_delivery",
+          "allow_cross_region_routing",
           "token_auth",
           "rstream_auth",
           "challenge_mode"
-        ],
+        ]
+      },
+      "TunnelFields": {
+        "type": "object",
+        "additionalProperties": false,
         "properties": {
           "id": {
             "type": "string"
@@ -491,12 +501,11 @@
             "type": "string",
             "format": "date-time",
             "deprecated": true,
-            "description": "Legacy full-tunnel creation timestamp key emitted by current engine JSON serialization. Projected list responses use creation_date."
+            "description": "Creation timestamp serialized by older Engine versions. Current responses use creation_date."
           },
           "creation_date": {
             "type": "string",
-            "format": "date-time",
-            "description": "Creation timestamp when the response is projected through fine-grained list scopes."
+            "format": "date-time"
           },
           "client_id": {
             "type": "string"
@@ -576,10 +585,19 @@
           "http_version": {
             "$ref": "#/components/schemas/HttpVersion"
           },
+          "http_cors": {
+            "$ref": "#/components/schemas/TunnelHTTPCORS"
+          },
           "http_use_tls": {
             "type": "boolean"
           },
           "upstream_tls": {
+            "type": "boolean"
+          },
+          "datagram_guaranteed_delivery": {
+            "type": "boolean"
+          },
+          "allow_cross_region_routing": {
             "type": "boolean"
           },
           "token_auth": {
@@ -633,7 +651,7 @@
         }
       },
       "TunnelListItem": {
-        "oneOf": [
+        "anyOf": [
           {
             "$ref": "#/components/schemas/Tunnel"
           },
@@ -642,10 +660,43 @@
           }
         ]
       },
-      "TunnelProjection": {
+      "TunnelHTTPCORS": {
         "type": "object",
-        "additionalProperties": true,
-        "description": "Tunnel object projected by fine-grained list scopes. Fields are selected from the Tunnel schema by token metadata.scopes.tunnels.list.select."
+        "additionalProperties": false,
+        "required": [
+          "allowed_origins"
+        ],
+        "properties": {
+          "allowed_origins": {
+            "$ref": "#/components/schemas/StringArray",
+            "minItems": 1,
+            "maxItems": 128
+          },
+          "allowed_methods": {
+            "$ref": "#/components/schemas/StringArray",
+            "maxItems": 128
+          },
+          "allowed_headers": {
+            "$ref": "#/components/schemas/StringArray",
+            "maxItems": 128
+          },
+          "exposed_headers": {
+            "$ref": "#/components/schemas/StringArray",
+            "maxItems": 128
+          },
+          "allow_credentials": {
+            "type": "boolean"
+          },
+          "max_age": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 86400
+          }
+        }
+      },
+      "TunnelProjection": {
+        "description": "Fields returned by a scoped inventory selection. A selection can return an empty object.",
+        "$ref": "#/components/schemas/TunnelFields"
       },
       "TunnelProtocol": {
         "type": "string",
