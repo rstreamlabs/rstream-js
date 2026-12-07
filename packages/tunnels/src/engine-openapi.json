@@ -5,6 +5,10 @@
     "version": "1.0.0",
     "description": "Engine API exposed by rstream-engine. In CE this surface is scoped to the authenticated engine host. In EE it is scoped to the authenticated project endpoint. It covers live clients, live tunnels, state-change streams, and the restricted engine diagnostic interface. EE also supports certificate authentication on a separately configured mTLS authority, discovered anonymously from /.well-known/rstream/engine. HTTP/1.1, HTTP/2 and HTTP/3 share authorization and response contracts. Control plane administration remains token-authenticated."
   },
+  "externalDocs": {
+    "description": "API versioning and deprecation policy",
+    "url": "https://rstream.io/docs/integrations/api-deprecation-policy"
+  },
   "servers": [
     {
       "url": "https://{engine}",
