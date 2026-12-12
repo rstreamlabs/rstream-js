@@ -326,7 +326,9 @@ WebTTY server metadata includes advertised capabilities such as `exec` and
 ## OpenAPI Document
 
 The package exports the Engine API OpenAPI document from the main entrypoint
-and from the `@rstreamlabs/tunnels/openapi` subpath.
+and from the `@rstreamlabs/tunnels/openapi` subpath. The bundled reference is a
+snapshot of the Engine's native `GET /api/openapi.json` response. Use that
+endpoint on the selected Engine to inspect the contract for its running version.
 
 ```ts
 import { engineOpenApiDocument } from "@rstreamlabs/tunnels/openapi";
