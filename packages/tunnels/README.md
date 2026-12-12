@@ -190,8 +190,10 @@ relay hostname used in ICE URLs; `turnRealm` is the authentication scope used
 for key derivation. A regional relay can belong to a different global realm.
 
 Automatic mode uses explicit or cached relay metadata for local derivation.
-An Engine-only bearer or a client certificate uses the Engine directly when
-local derivation is unavailable. To allow managed issuance with a bearer,
+It can use an expiring PAT locally when the token indicates
+`turn.relay.allocate`. Older tokens may lack this information and require
+an issuer. An Engine-only bearer or a client certificate uses the Engine
+directly when local derivation is unavailable. To allow managed issuance with a bearer,
 set `apiUrl` or provide `controlPlaneCredentials`. The `"engine"` mode
 uses a configured or previously resolved Engine address.
 
