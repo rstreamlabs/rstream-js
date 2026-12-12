@@ -29,7 +29,6 @@ const maxAPIRequestTimeoutMilliseconds = 60_000;
 
 const turnTokenClaimsSchema = z.object({
   permissions: z.array(z.string()).nullable().optional(),
-  turn_relay_allocate: z.boolean().optional(),
   exp: z.number().int().optional(),
   iat: z.number().int().optional(),
   token_endpoint: z
@@ -293,6 +292,24 @@ function requireOption(value: string | undefined, message: string): string {
   throw new Error(message);
 }
 
+function hasRelayAllocationHint(token: string): boolean {
+  const end = token.indexOf(".");
+  if (end < 1 || end > 4096) return false;
+  const header = token.slice(0, end);
+  if (!/^[A-Za-z0-9_-]+$/.test(header)) return false;
+  try {
+    const decoded = parseTURNTokenPayload(header);
+    return (
+      typeof decoded === "object" &&
+      decoded !== null &&
+      "rstream_turn_relay_allocate" in decoded &&
+      decoded.rstream_turn_relay_allocate === true
+    );
+  } catch {
+    return false;
+  }
+}
+
 function automaticPATClaims(
   token: string,
 ): z.infer<typeof turnTokenClaimsSchema> | undefined {
@@ -335,7 +352,8 @@ function resolveMode(
     claims.exp !== undefined &&
     (claims.token_endpoint || claims.tokendpoint) &&
     (claims.permissions === undefined
-      ? claims.turn_relay_allocate === true
+      ? isTokenCredentials(options.credentials) &&
+        hasRelayAllocationHint(options.credentials.token)
       : claims.permissions === null ||
         claims.permissions.includes("turn.relay.allocate"))
   )

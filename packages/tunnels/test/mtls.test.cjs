@@ -158,28 +158,31 @@ test("certificate watch reads split SSE frames and closes the owned stream", asy
 
 test("automatic PAT derivation requires known relay permission and resolves aliases consistently", async () => {
   const claims = { type: "pat", exp: 2000000000, token_endpoint: "token-1", tokendpoint: "token-1", permissions: ["turn.relay.allocate"] };
-  const token = (value) => `e30.${Buffer.from(JSON.stringify(value)).toString("base64url")}.sig`;
+  const encode = (value) => Buffer.from(JSON.stringify(value)).toString("base64url");
+  const token = (value, header = {}) => `${encode(header)}.${encode(value)}.sig`;
+  const hint = { rstream_turn_relay_allocate: true };
   let calls = 0;
   const options = { apiUrl: "https://managed.example.test", clusterDomain: "turn.test", now: 1999999400, projectEndpoint: "project-1", fetch: async () => { calls++; return Response.json(credentials); } };
   const local = await createTURNCredentials({ ...options, credentials: { token: token(claims) } });
   assert.equal(local.username, "v1:2000000000:pat:project-1:token-1");
-  const scoped = { ...claims, permissions: undefined, turn_relay_allocate: true };
-  const hinted = await createTURNCredentials({ ...options, credentials: { token: token(scoped) } });
+  const scoped = { ...claims, permissions: undefined };
+  const hinted = await createTURNCredentials({ ...options, credentials: { token: token(scoped, hint) } });
   assert.equal(hinted.username, local.username);
   assert.equal(calls, 0);
-  for (const overrides of [
-    { permissions: undefined },
-    { permissions: [] },
-    { permissions: ["turn.credentials.create"] },
-    { permissions: [], turn_relay_allocate: true },
-    { permissions: undefined, turn_relay_allocate: "true" },
+  for (const credentialsToken of [
+    token(scoped),
+    token({ ...claims, permissions: [] }),
+    token({ ...claims, permissions: ["turn.credentials.create"] }),
+    token({ ...claims, permissions: [] }, hint),
+    token(scoped, { rstream_turn_relay_allocate: "true" }),
+    token({ ...scoped, turn_relay_allocate: true }),
+    token(scoped, { ...hint, padding: "x".repeat(4096) }),
   ]) {
-    const credentialsToken = token({ ...claims, ...overrides });
     assert.deepEqual(await createTURNCredentials({ ...options, credentials: { token: credentialsToken } }), credentials);
   }
-  assert.equal(calls, 5);
+  assert.equal(calls, 7);
   await assert.rejects(createTURNCredentials({ ...options, credentials: { token: token({ ...claims, tokendpoint: "other" }) } }), /Conflicting/);
-  assert.equal(calls, 5);
+  assert.equal(calls, 7);
 });
 
 test("JavaScript APP and PAT derivation match the shared Go fixture", async () => {
