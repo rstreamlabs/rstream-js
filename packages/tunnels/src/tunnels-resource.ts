@@ -1,19 +1,12 @@
 // See LICENSE file in the project root for license information.
 
+import { getInventoryRecord } from "./inventory-record";
 import { listTunnelsResponseSchema } from "./tunnel";
 import { tunnelSchema } from "@rstreamlabs/rstream/tunnel";
 import type { ListTunnelsParams } from "./tunnel";
 import type { ListTunnelsResponse } from "./tunnel";
 import type { RstreamTunnelsClient } from "./tunnels";
 import type { Tunnel } from "@rstreamlabs/rstream/tunnel";
-
-function tunnelPathId(id: string): string {
-  const normalized = id.trim();
-  if (!normalized) {
-    throw new Error("Tunnel ID is required.");
-  }
-  return encodeURIComponent(normalized);
-}
 
 export class RstreamTunnelsResource {
   private readonly client: RstreamTunnelsClient;
@@ -34,13 +27,9 @@ export class RstreamTunnelsResource {
   }
 
   public async get(id: string): Promise<Tunnel> {
-    const response = await this.client.request<unknown>(
-      `/tunnels/${tunnelPathId(id)}`,
-      {
-        method: "GET",
-      },
+    return getInventoryRecord("Tunnel", id, tunnelSchema, (target) =>
+      this.list({ filters: { id: target }, limit: 1 }),
     );
-    return tunnelSchema.parse(response);
   }
 }
 

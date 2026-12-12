@@ -91,6 +91,10 @@ object. Check a field before using it, or request it in the list scope. The
 full `Client` and `Tunnel` models remain available for complete objects;
 webhook payloads continue to use their full schemas.
 
+Use `clients.get(id)` or `tunnels.get(id)` to read one full record.
+Both use the same list permission and return a 404 error for an empty match.
+For credentials that select only some fields, use `list({ filters: { id }, limit: 1 })`.
+
 Managed engines apply `resources.tunnels.scopes.clients.list`
 and `resources.tunnels.scopes.tunnels.list` independently. Each accepts
 `true`, `false`, or `{ filters, select }`. A denied REST list returns 403;
