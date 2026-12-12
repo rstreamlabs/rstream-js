@@ -12,6 +12,9 @@ test("the built OpenAPI export matches the native Engine snapshot", () => {
 
 test("engineOpenApiDocument exposes the engine automation contract", () => {
   assert.equal(engineOpenApiDocument.openapi, "3.1.0");
+  const probe = engineOpenApiDocument.paths["/api/auth"].get;
+  assert.ok(probe.responses["204"]);
+  assert.deepEqual(probe.security, [{ bearerAuth: [] }, { mutualTLS: [] }]);
   assert.ok(engineOpenApiDocument.paths["/api/clients"]);
   assert.ok(engineOpenApiDocument.paths["/.well-known/rstream/engine"]);
   assert.ok(engineOpenApiDocument.paths["/api/turn-server/credentials"]);
@@ -28,6 +31,7 @@ test("native Engine OpenAPI preserves the published operation identifiers", () =
     ["/.well-known/rstream/engine", "get", "get_engine_discovery"],
     ["/api/turn-server/credentials", "post", "create_engine_turn_credentials"],
     ["/api/openapi.json", "get", "get_engine_openapi"],
+    ["/api/auth", "get", "verify_engine_credentials"],
     ["/api/clients", "get", "list_engine_clients"],
     ["/api/tunnels", "get", "list_engine_tunnels"],
     ["/api/sse", "get", "watch_engine_events_sse"],
