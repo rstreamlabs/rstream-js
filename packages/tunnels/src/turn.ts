@@ -771,14 +771,16 @@ async function issueTURNCredentials(
   mode: "auto" | "api",
 ): Promise<TURNCredentials> {
   const projectEndpoint = normalizeOptionalString(options.projectEndpoint);
+  const unboundBearer =
+    isTokenCredentials(options.credentials) &&
+    !options.apiUrl?.trim() &&
+    !options.controlPlaneCredentials;
   if (
     mode === "auto" &&
-    (!projectEndpoint ||
-      (isTokenCredentials(options.credentials) &&
-        !options.apiUrl?.trim() &&
-        !options.controlPlaneCredentials)) &&
-    !normalizeOptionalString(options.projectId) &&
-    (options.client?.configuredEngine || options.engine)
+    (unboundBearer ||
+      (!projectEndpoint &&
+        !normalizeOptionalString(options.projectId) &&
+        (options.client?.configuredEngine || options.engine)))
   )
     return createEngineTURNCredentials(options);
   const controlPlaneCredentials =
@@ -864,6 +866,8 @@ async function createEngineTURNCredentials(
       projectId: options.projectId,
     });
   try {
+    if (!client.configuredEngine?.trim())
+      throw new Error("Configure an Engine address for TURN issuance.");
     const engine = await client.getEngine();
     const endpoint = new URL(`https://${engine}`).hostname.split(".")[0];
     if (

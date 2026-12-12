@@ -169,8 +169,9 @@ for key derivation. A regional relay can belong to a different global realm.
 
 Automatic mode uses explicit or cached relay metadata for local derivation.
 An Engine-only bearer or a client certificate uses the Engine directly when
-local derivation is unavailable. A managed client can request issuance from
-the Control plane.
+local derivation is unavailable. To allow managed issuance with a bearer,
+set `apiUrl` or provide `controlPlaneCredentials`. The `"engine"` mode
+uses a configured or previously resolved Engine address.
 
 Use `mode: "local"` to require offline derivation. An application also needs
 `serverPublicKeyHex`. The `"app"` and `"pat"` modes select a derivation method

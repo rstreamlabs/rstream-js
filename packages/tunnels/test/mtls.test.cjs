@@ -160,7 +160,7 @@ test("automatic PAT derivation requires known relay permission and resolves alia
   const claims = { type: "pat", exp: 2000000000, token_endpoint: "token-1", tokendpoint: "token-1", permissions: ["turn.relay.allocate"] };
   const token = (value) => `e30.${Buffer.from(JSON.stringify(value)).toString("base64url")}.sig`;
   let calls = 0;
-  const options = { clusterDomain: "turn.test", now: 1999999400, projectEndpoint: "project-1", fetch: async () => { calls++; return Response.json(credentials); } };
+  const options = { apiUrl: "https://managed.example.test", clusterDomain: "turn.test", now: 1999999400, projectEndpoint: "project-1", fetch: async () => { calls++; return Response.json(credentials); } };
   const local = await createTURNCredentials({ ...options, credentials: { token: token(claims) } });
   assert.equal(local.username, "v1:2000000000:pat:project-1:token-1");
   assert.equal(calls, 0);
@@ -237,6 +237,24 @@ test("an Engine-only bearer issues directly even when the SDK has a default API 
   assert.equal(calls.length, 2);
 });
 
+test("an unbound TURN bearer never inherits the default API URL", async t => {
+  const calls = [];
+  const fetch = async (target) => {
+    calls.push(target.toString());
+    return Response.json(credentials);
+  };
+  const client = new RstreamTunnelsClient({ credentials: { token: "device" }, projectEndpoint: "device" });
+  t.after(() => client.close());
+  t.mock.method(globalThis, "fetch", fetch);
+  await assert.rejects(client.turn.createCredentials({ fetch }), /Engine address/);
+  await assert.rejects(client.turn.createCredentials({ fetch, projectId: "id" }), /Engine address/);
+  await assert.rejects(client.turn.createCredentials({ fetch, mode: "engine" }), /Engine address/);
+  await assert.rejects(createTURNCredentials({ credentials: { token: "device" }, projectEndpoint: "device", fetch }), /Engine address/);
+  assert.deepEqual(calls, []);
+  assert.deepEqual(await client.turn.createCredentials({ fetch, apiUrl: "https://managed.example.test" }), credentials);
+  assert.deepEqual(calls, ["https://managed.example.test/api/projects/tunnels/resolve/device/turn-server/credentials"]);
+});
+
 test("automatic mode reuses already-resolved project metadata for offline derivation", async t => {
   const fixture = require("./fixtures/local-turn-v1.json");
   const calls = [];
@@ -247,12 +265,22 @@ test("automatic mode reuses already-resolved project metadata for offline deriva
       turnDomain:fixture.domain,turnRealm:fixture.realm,turnPort:3478,turnsPort:5349,status:"active",routing:"regional",provider:"aws",plan:"basic",deployment:"shared",
     });
   });
-  const client = new RstreamTunnelsClient({ projectEndpoint:fixture.projectEndpoint, credentials: {token:fixture.pat.token} });
+  const client = new RstreamTunnelsClient({
+    projectEndpoint: fixture.projectEndpoint,
+    credentials: { token: fixture.pat.token },
+    fetch: async url => {
+      calls.push(String(url));
+      return Response.json(credentials);
+    },
+  });
   t.after(() => client.close());
   await client.getEngine();
   const result = await client.turn.createCredentials({ now:fixture.now, ttlSeconds:fixture.ttl });
   assert.equal(result.credential, fixture.pat.credential);
   assert.equal(calls.length, 1);
+  assert.deepEqual(await client.turn.createCredentials({ mode: "engine" }), credentials);
+  assert.equal(calls.length, 2);
+  assert.equal(new URL(calls[1]).pathname, "/api/turn-server/credentials");
 });
 
 test("a transient public keyring outage can use managed issuance while key validation and explicit modes stay authoritative", async t => {

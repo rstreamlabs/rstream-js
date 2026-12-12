@@ -130,7 +130,12 @@ export class RstreamTunnelsClient {
   }
 
   get configuredEngine(): string | undefined {
-    return this.config?.engine ?? readEnvironment().engine;
+    const explicit = this.config?.engine ?? readEnvironment().engine;
+    if (explicit || !this.resolvedProject) return explicit;
+    return getTunnelsProjectEngine(
+      this.resolvedProject,
+      resolveTunnelsRegion(this.config?.region),
+    );
   }
 
   get usesMTLS(): boolean {

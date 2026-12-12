@@ -60,8 +60,6 @@ export class RstreamTURNResource {
       !this.managed &&
       !options.apiUrl?.trim() &&
       !options.controlPlaneCredentials &&
-      !options.projectId &&
-      this.client.configuredEngine &&
       credentials &&
       "token" in credentials;
     return await createTURNCredentials({
