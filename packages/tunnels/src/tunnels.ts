@@ -2,6 +2,9 @@
 
 import { getTunnelsProjectEngine } from "@rstreamlabs/rstream";
 import { createClientCredentialsToken } from "@rstreamlabs/rstream";
+import { watchInventory } from "./inventory";
+import type { InventoryFilters } from "./inventory-state";
+import type { InventoryWatchOptions } from "./inventory";
 import { EngineHTTP } from "./engine-http";
 import { hasClientCertificate } from "./engine-http";
 import { isClientCredentials } from "@rstreamlabs/rstream";
@@ -94,6 +97,7 @@ const engineAuthTokenScopes: RstreamAuthTokenScopes = {
 export class RstreamTunnelsClient {
   private readonly config?: RstreamTunnelsConfig;
   private managedProject?: Promise<TunnelsProject>;
+  private resolvedProject?: TunnelsProject;
   private readonly http: EngineHTTP;
 
   constructor(config?: RstreamTunnelsConfig) {
@@ -129,11 +133,20 @@ export class RstreamTunnelsClient {
   }
 
   get configuredEngine(): string | undefined {
-    return this.config?.engine ?? readEnvironment().engine;
+    const explicit = this.config?.engine ?? readEnvironment().engine;
+    if (explicit || !this.resolvedProject) return explicit;
+    return getTunnelsProjectEngine(
+      this.resolvedProject,
+      resolveTunnelsRegion(this.config?.region),
+    );
   }
 
   get usesMTLS(): boolean {
     return this.http.usesMTLS;
+  }
+
+  get closedSignal(): AbortSignal {
+    return this.http.signal;
   }
 
   async close(): Promise<void> {
@@ -199,6 +212,17 @@ export class RstreamTunnelsClient {
     });
   }
 
+  public cachedTURNTarget(projectEndpoint?: string, projectId?: string) {
+    const project = this.resolvedProject;
+    if (
+      !project ||
+      project.endpoint !== projectEndpoint ||
+      (projectId && project.id !== projectId)
+    )
+      return undefined;
+    return relayTarget(project);
+  }
+
   public async getTURNTarget(): Promise<{
     turnDomain: string;
     turnPort: number;
@@ -211,19 +235,12 @@ export class RstreamTunnelsClient {
         "Managed project endpoint is required to resolve the TURN target.",
       );
     }
-    const turnDomain = project.turnDomain?.trim() || project.domain.trim();
-    const turnRealm = project.turnRealm?.trim();
-    if (!turnRealm) {
+    const target = relayTarget(project);
+    if (!target)
       throw new Error(
         "Managed project metadata does not expose the TURN realm; use API credential mode or provide turnRealm explicitly.",
       );
-    }
-    return {
-      turnDomain,
-      turnPort: project.turnPort,
-      turnRealm,
-      turnsPort: project.turnsPort,
-    };
+    return target;
   }
 
   private async getManagedProject(): Promise<TunnelsProject | undefined> {
@@ -245,10 +262,15 @@ export class RstreamTunnelsClient {
         credentials: this.credentials,
         projectEndpoint,
         region: this.config?.region,
-      }).catch((error: unknown) => {
-        this.managedProject = undefined;
-        throw error;
-      });
+      })
+        .then((project) => {
+          this.resolvedProject = project;
+          return project;
+        })
+        .catch((error: unknown) => {
+          this.managedProject = undefined;
+          throw error;
+        });
     }
     return await this.managedProject;
   }
@@ -310,7 +332,14 @@ export class RstreamTunnelsClient {
   }
 
   get turn(): RstreamTURNResource {
-    return new RstreamTURNResource(this);
+    return new RstreamTURNResource(
+      this,
+      Boolean(
+        this.config?.controlPlaneCredentials ||
+        this.config?.apiUrl?.trim() ||
+        readEnvironment().apiUrl,
+      ),
+    );
   }
 
   public async getToken(engine?: string): Promise<string | undefined> {
@@ -330,15 +359,24 @@ export class RstreamTunnelsClient {
     ).token;
   }
 
+  public watchInventory(options: InventoryWatchOptions = {}) {
+    return watchInventory({ ...options, client: this });
+  }
+
   public async openEventStream(
     signal?: AbortSignal,
+    filters?: InventoryFilters,
   ): Promise<{ response: Response; close(): void }> {
     const engine = await this.getEngine();
     const token = await this.getToken(engine);
-    return this.http.eventStream(engine, {
-      signal,
-      headers: token ? { Authorization: `Bearer ${token}` } : undefined,
-    });
+    return this.http.eventStream(
+      engine,
+      {
+        signal,
+        headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+      },
+      filters,
+    );
   }
 
   public async request<T>(
@@ -381,4 +419,15 @@ export { RstreamTunnelsClient as Tunnels };
 function normalizeOptionalString(value?: string): string | undefined {
   const normalized = value?.trim();
   return normalized ? normalized : undefined;
+}
+
+function relayTarget(project: TunnelsProject) {
+  const turnRealm = project.turnRealm?.trim();
+  if (!turnRealm) return undefined;
+  return {
+    turnDomain: project.turnDomain?.trim() || project.domain.trim(),
+    turnRealm,
+    turnPort: project.turnPort,
+    turnsPort: project.turnsPort,
+  };
 }

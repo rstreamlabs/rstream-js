@@ -1,9 +1,9 @@
 // See LICENSE file in the project root for license information.
 
+import { reduceInventory } from "@rstreamlabs/tunnels/watch";
+import type { InventorySnapshot } from "@rstreamlabs/tunnels/watch";
 import { Watch } from "@rstreamlabs/tunnels/watch";
 import * as React from "react";
-import type { ListedClient } from "@rstreamlabs/tunnels";
-import type { ListedTunnel } from "@rstreamlabs/tunnels";
 import type { WatchConfig } from "@rstreamlabs/tunnels";
 
 /**
@@ -59,6 +59,7 @@ function watchConnectionKey(options?: UseRstreamOptions): string {
       typeof options.auth === "function" ? "function" : `token:${options.auth}`,
     controlPlaneCredentials: credentialsKey(options.controlPlaneCredentials),
     engine: options.engine ?? null,
+    filters: options.filters ?? null,
     projectEndpoint: options.projectEndpoint ?? null,
     transport: options.transport ?? "sse",
   });
@@ -84,8 +85,7 @@ export function useRstream(options?: UseRstreamOptions) {
   } | null>(null);
   const { reconnectTimeout = 1000, errorTimeout = 5000 } = options || {};
   const [inventoryKey, setInventoryKey] = React.useState<string | null>(null);
-  const [clients, setClients] = React.useState<ListedClient[]>([]);
-  const [tunnels, setTunnels] = React.useState<ListedTunnel[]>([]);
+  const [inventory, setInventory] = React.useState<InventorySnapshot>();
   const authEnabled = hasAuth(options);
   const connectionKey = watchConnectionKey(options);
   const optionsRef = React.useRef<UseRstreamOptions | undefined>(options);
@@ -117,60 +117,19 @@ export function useRstream(options?: UseRstreamOptions) {
       const watchOptions = getWatchOptions();
       if (!watchOptions) return;
       setState("connecting");
+      const connection: { snapshot?: InventorySnapshot } = {};
       runtime.watch = new Watch(watchOptions, {
         onEvent: (event) => {
           if (!runtime.active) return;
-          if (event.type === "state.initial") {
-            setInventoryKey(connectionKey);
-            setClients(event.object.clients);
-            setTunnels(event.object.tunnels);
-          } else if (event.type.startsWith("client")) {
-            setClients((previous) => {
-              if (event.type === "client.created") {
-                return [
-                  ...previous.filter((item) => item.id !== event.object.id),
-                  event.object,
-                ];
-              } else if (event.type === "client.updated") {
-                if (!previous.some((client) => client.id === event.object.id))
-                  return [...previous, event.object];
-                return previous.map((client) => {
-                  if (client.id === event.object.id) {
-                    return event.object;
-                  }
-                  return client;
-                });
-              } else if (event.type === "client.deleted") {
-                return previous.filter(
-                  (client) => client.id !== event.object.id,
-                );
-              }
-              return previous;
-            });
-          } else if (event.type.startsWith("tunnel")) {
-            setTunnels((previous) => {
-              if (event.type === "tunnel.created") {
-                return [
-                  ...previous.filter((item) => item.id !== event.object.id),
-                  event.object,
-                ];
-              } else if (event.type === "tunnel.updated") {
-                if (!previous.some((tunnel) => tunnel.id === event.object.id))
-                  return [...previous, event.object];
-                return previous.map((tunnel) => {
-                  if (tunnel.id === event.object.id) {
-                    return event.object;
-                  }
-                  return tunnel;
-                });
-              } else if (event.type === "tunnel.deleted") {
-                return previous.filter(
-                  (tunnel) => tunnel.id !== event.object.id,
-                );
-              }
-              return previous;
-            });
-          }
+          const snapshot = reduceInventory(
+            connection.snapshot,
+            event,
+            watchOptions.filters,
+          );
+          if (!snapshot || snapshot === connection.snapshot) return;
+          connection.snapshot = snapshot;
+          setInventoryKey(connectionKey);
+          setInventory(snapshot);
         },
         onConnect: () => {
           if (!runtime.active) return;
@@ -227,8 +186,7 @@ export function useRstream(options?: UseRstreamOptions) {
   React.useEffect(() => {
     if (!authEnabled || state !== "connected") {
       const timeout = setTimeout(() => {
-        setClients([]);
-        setTunnels([]);
+        setInventory(undefined);
       }, 0);
       return () => clearTimeout(timeout);
     }
@@ -238,7 +196,7 @@ export function useRstream(options?: UseRstreamOptions) {
   return {
     state,
     error,
-    tunnels: visible ? tunnels : [],
-    clients: visible ? clients : [],
+    tunnels: visible ? (inventory?.tunnels ?? []) : [],
+    clients: visible ? (inventory?.clients ?? []) : [],
   };
 }
