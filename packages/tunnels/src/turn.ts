@@ -29,6 +29,7 @@ const maxAPIRequestTimeoutMilliseconds = 60_000;
 
 const turnTokenClaimsSchema = z.object({
   permissions: z.array(z.string()).nullable().optional(),
+  turn_relay_allocate: z.boolean().optional(),
   exp: z.number().int().optional(),
   iat: z.number().int().optional(),
   token_endpoint: z
@@ -333,8 +334,10 @@ function resolveMode(
     claims?.type === "pat" &&
     claims.exp !== undefined &&
     (claims.token_endpoint || claims.tokendpoint) &&
-    (claims.permissions === null ||
-      claims.permissions?.includes("turn.relay.allocate"))
+    (claims.permissions === undefined
+      ? claims.turn_relay_allocate === true
+      : claims.permissions === null ||
+        claims.permissions.includes("turn.relay.allocate"))
   )
     return "pat";
   return "auto";

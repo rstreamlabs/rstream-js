@@ -163,12 +163,23 @@ test("automatic PAT derivation requires known relay permission and resolves alia
   const options = { apiUrl: "https://managed.example.test", clusterDomain: "turn.test", now: 1999999400, projectEndpoint: "project-1", fetch: async () => { calls++; return Response.json(credentials); } };
   const local = await createTURNCredentials({ ...options, credentials: { token: token(claims) } });
   assert.equal(local.username, "v1:2000000000:pat:project-1:token-1");
+  const scoped = { ...claims, permissions: undefined, turn_relay_allocate: true };
+  const hinted = await createTURNCredentials({ ...options, credentials: { token: token(scoped) } });
+  assert.equal(hinted.username, local.username);
   assert.equal(calls, 0);
-  for (const permissions of [undefined, [], ["turn.credentials.create"]])
-    assert.deepEqual(await createTURNCredentials({ ...options, credentials: { token: token({ ...claims, permissions }) } }), credentials);
-  assert.equal(calls, 3);
+  for (const overrides of [
+    { permissions: undefined },
+    { permissions: [] },
+    { permissions: ["turn.credentials.create"] },
+    { permissions: [], turn_relay_allocate: true },
+    { permissions: undefined, turn_relay_allocate: "true" },
+  ]) {
+    const credentialsToken = token({ ...claims, ...overrides });
+    assert.deepEqual(await createTURNCredentials({ ...options, credentials: { token: credentialsToken } }), credentials);
+  }
+  assert.equal(calls, 5);
   await assert.rejects(createTURNCredentials({ ...options, credentials: { token: token({ ...claims, tokendpoint: "other" }) } }), /Conflicting/);
-  assert.equal(calls, 3);
+  assert.equal(calls, 5);
 });
 
 test("JavaScript APP and PAT derivation match the shared Go fixture", async () => {
