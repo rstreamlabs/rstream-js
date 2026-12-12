@@ -2,4 +2,4 @@
 "@rstreamlabs/rstream": minor
 ---
 
-Create short-lived scoped tokens through the Control plane with `client.tokens.create()`.
+Issue short-lived Engine grants with `client.tokens.issue()` or delegate explicitly with `client.tokens.create()`.

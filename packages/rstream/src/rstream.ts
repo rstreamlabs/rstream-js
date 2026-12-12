@@ -60,7 +60,10 @@ export class RstreamClient {
   }
 
   get tokens(): RstreamTokensResource {
-    return new RstreamTokensResource(this);
+    return new RstreamTokensResource(
+      this,
+      Boolean(this.config?.credentials || this.config?.apiUrl?.trim()),
+    );
   }
 
   get tunnels(): RstreamTunnelsResource {
