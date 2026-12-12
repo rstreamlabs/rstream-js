@@ -1,6 +1,6 @@
 {
   "name": "@rstreamlabs/tunnels",
-  "version": "4.1.2",
+  "version": "4.2.0",
   "description": "JS/TS SDK for the rstream Engine API and tunnel runtime APIs.",
   "author": "@uartnet <hello@rstream.io>",
   "repository": {
@@ -53,7 +53,7 @@
     "typescript-config": "*"
   },
   "dependencies": {
-    "@rstreamlabs/rstream": "3.12.2",
+    "@rstreamlabs/rstream": "3.13.0",
     "jwt-decode": "^4.0.0",
     "zod": "^4.6.7"
   },

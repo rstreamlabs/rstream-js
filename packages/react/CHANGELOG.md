@@ -1,5 +1,20 @@
 # @rstreamlabs/react
 
+## 2.1.5
+
+### Patch Changes
+
+- aceceef: Follow filtered client and tunnel inventories as async snapshots in Node.js and browsers. Share projection and update handling with the React hook.
+- Updated dependencies [3c0d4bc]
+- Updated dependencies [9ac5be3]
+- Updated dependencies [1e8ab57]
+- Updated dependencies [aceceef]
+- Updated dependencies [cb78ebe]
+- Updated dependencies [6430f85]
+- Updated dependencies [e537342]
+  - @rstreamlabs/rstream@3.13.0
+  - @rstreamlabs/tunnels@4.2.0
+
 ## 2.1.4
 
 ### Patch Changes
