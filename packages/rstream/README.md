@@ -47,6 +47,28 @@ If credentials are not passed explicitly, the client reads
 `RSTREAM_AUTHENTICATION_TOKEN` from the process environment. `RSTREAM_API_URL`
 can override the default hosted API URL.
 
+## Issue an Engine token
+
+A trusted service can grant read access to selected fields for one project.
+The recipient of this token can list tunnel IDs and names for one minute.
+
+```ts
+const { token } = await client.tokens.issue({
+  projectId,
+  listTunnels: ["id", "name"],
+  expiresInSeconds: 60,
+});
+```
+
+With application credentials, the SDK signs locally in Node.js. With a managed
+bearer, it requests delegation from the Control plane. Delegation requires
+`account.tokens.create` and is limited by the caller's permissions, resources
+and lifetime. When using an environment bearer, set `RSTREAM_API_URL` as well.
+
+For explicit control, use `createClientCredentialsToken` for local signing
+or `client.tokens.create({ permissions, resources, expires_in: 60 })` for
+delegation. Keep application private keys on the server.
+
 ## Account Context
 
 ```ts
