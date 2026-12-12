@@ -69,8 +69,9 @@ try {
 Use a managed deployment that supports client-list scopes. Run `node watch.mjs`. Expect `state.initial` with the visible tunnel
 fields. Start or stop a tunnel you can list to see the corresponding
 event. Ctrl+C disconnects the watch. The program establishes one
-subscription. A durable service should create a new watch with fresh
-credentials after disconnection and apply bounded backoff.
+subscription. For a maintained inventory, use `client.watchInventory()` on Node.js or import
+`watchInventory` from `@rstreamlabs/tunnels/watch` in the browser. The browser
+helper accepts the same short-lived token provider as `Watch` and calls it on each reconnect.
 
 The watch token is valid for the one project. Use the backend client
 certificate with [certificate-only Engine access](../../packages/tunnels/README.md#certificate-only-engine-access)
