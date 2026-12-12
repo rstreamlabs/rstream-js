@@ -91,7 +91,7 @@ test("automatic TURN fallback honors status, response validation and cancellatio
   t.after(() => client.close());
   for (const status of [400, 401, 403, 404, 409, 429, 500, 502, 503, 504]) {
     const previous = engineCalls;
-    const options = { client, projectEndpoint: "project", fetch: async () => Response.json({ error: "denied" }, { status }) };
+    const options = { client, projectEndpoint: "project", apiUrl: "https://managed.test", fetch: async () => Response.json({ error: "denied" }, { status }) };
     if ([502, 503, 504].includes(status)) {
       assert.deepEqual(await createTURNCredentials(options), credentials);
       assert.equal(engineCalls, previous + 1);
@@ -101,10 +101,10 @@ test("automatic TURN fallback honors status, response validation and cancellatio
     }
   }
   const previous = engineCalls;
-  await assert.rejects(createTURNCredentials({ client, projectEndpoint: "project", fetch: async () => Response.json({ bad: true }) }));
-  await assert.rejects(createTURNCredentials({ client, projectEndpoint: "project", fetch: async () => { const error = new Error("untrusted"); error.code = "CERT_HAS_EXPIRED"; throw error; } }));
+  await assert.rejects(createTURNCredentials({ client, projectEndpoint: "project", apiUrl: "https://managed.test", fetch: async () => Response.json({ bad: true }) }));
+  await assert.rejects(createTURNCredentials({ client, projectEndpoint: "project", apiUrl: "https://managed.test", fetch: async () => { const error = new Error("untrusted"); error.code = "CERT_HAS_EXPIRED"; throw error; } }));
   const controller = new AbortController(); controller.abort();
-  await assert.rejects(createTURNCredentials({ client, projectEndpoint: "project", signal: controller.signal, fetch: async (_input, init) => { init.signal.throwIfAborted(); return Response.json(credentials); } }));
+  await assert.rejects(createTURNCredentials({ client, projectEndpoint: "project", apiUrl: "https://managed.test", signal: controller.signal, fetch: async (_input, init) => { init.signal.throwIfAborted(); return Response.json(credentials); } }));
   assert.equal(engineCalls, previous);
 });
 
@@ -160,7 +160,7 @@ test("automatic PAT derivation requires known relay permission and resolves alia
   const claims = { type: "pat", exp: 2000000000, token_endpoint: "token-1", tokendpoint: "token-1", permissions: ["turn.relay.allocate"] };
   const token = (value) => `e30.${Buffer.from(JSON.stringify(value)).toString("base64url")}.sig`;
   let calls = 0;
-  const options = { clusterDomain: "turn.test", now: 1999999400, projectEndpoint: "project-1", fetch: async () => { calls++; return Response.json(credentials); } };
+  const options = { apiUrl: "https://managed.example.test", clusterDomain: "turn.test", now: 1999999400, projectEndpoint: "project-1", fetch: async () => { calls++; return Response.json(credentials); } };
   const local = await createTURNCredentials({ ...options, credentials: { token: token(claims) } });
   assert.equal(local.username, "v1:2000000000:pat:project-1:token-1");
   assert.equal(calls, 0);
@@ -220,4 +220,104 @@ test("APP TURN fallback signs only issuance rights without resolving project met
     assert.equal(payload.exp - payload.iat, 60);
     assert.equal(crypto.verify("sha512", Buffer.from(parts[0] + "." + parts[1]), { key: publicKey, dsaEncoding: "ieee-p1363" }, Buffer.from(parts[2], "base64url")), true);
   }
+});
+
+test("an Engine-only bearer issues directly even when the SDK has a default API URL", async t => {
+  const calls = [];
+  const client = new RstreamTunnelsClient({ engine: "device.engine.test:7443", credentials: { token: "opaque" }, fetch: async (target, options) => {
+    calls.push(target);
+    assert.equal(options.headers.get("authorization"), "Bearer opaque");
+    return Response.json(credentials);
+  } });
+  t.after(() => client.close());
+  assert.deepEqual(await client.turn.createCredentials({ fetch: () => assert.fail("unexpected Control plane request") }), credentials);
+  assert.deepEqual(calls, ["https://device.engine.test:7443/api/turn-server/credentials"]);
+  assert.deepEqual(await client.turn.createCredentials({ projectEndpoint: "device", fetch: () => assert.fail("leaked device credential") }), credentials);
+  await assert.rejects(client.turn.createCredentials({mode:"api", fetch: () => assert.fail("unexpected control request")}), /Project ID or project endpoint/);
+  assert.equal(calls.length, 2);
+});
+
+test("an unbound TURN bearer never inherits the default API URL", async t => {
+  const calls = [];
+  const fetch = async (target) => {
+    calls.push(target.toString());
+    return Response.json(credentials);
+  };
+  const client = new RstreamTunnelsClient({ credentials: { token: "device" }, projectEndpoint: "device" });
+  t.after(() => client.close());
+  t.mock.method(globalThis, "fetch", fetch);
+  await assert.rejects(client.turn.createCredentials({ fetch }), /Engine address/);
+  await assert.rejects(client.turn.createCredentials({ fetch, projectId: "id" }), /Engine address/);
+  await assert.rejects(client.turn.createCredentials({ fetch, mode: "engine" }), /Engine address/);
+  await assert.rejects(createTURNCredentials({ credentials: { token: "device" }, projectEndpoint: "device", fetch }), /Engine address/);
+  assert.deepEqual(calls, []);
+  assert.deepEqual(await client.turn.createCredentials({ fetch, apiUrl: "https://managed.example.test" }), credentials);
+  assert.deepEqual(calls, ["https://managed.example.test/api/projects/tunnels/resolve/device/turn-server/credentials"]);
+});
+
+test("automatic mode reuses already-resolved project metadata for offline derivation", async t => {
+  const fixture = require("./fixtures/local-turn-v1.json");
+  const calls = [];
+  t.mock.method(globalThis, "fetch", async (url) => {
+    calls.push(String(url));
+    return Response.json({
+      id:"id",workspaceId:"ws",name:"project",endpoint:fixture.projectEndpoint,url:"https://example.test",domain:"engine.test",enginePort:443,
+      turnDomain:fixture.domain,turnRealm:fixture.realm,turnPort:3478,turnsPort:5349,status:"active",routing:"regional",provider:"aws",plan:"basic",deployment:"shared",
+    });
+  });
+  const client = new RstreamTunnelsClient({
+    projectEndpoint: fixture.projectEndpoint,
+    credentials: { token: fixture.pat.token },
+    fetch: async url => {
+      calls.push(String(url));
+      return Response.json(credentials);
+    },
+  });
+  t.after(() => client.close());
+  await client.getEngine();
+  const result = await client.turn.createCredentials({ now:fixture.now, ttlSeconds:fixture.ttl });
+  assert.equal(result.credential, fixture.pat.credential);
+  assert.equal(calls.length, 1);
+  assert.deepEqual(await client.turn.createCredentials({ mode: "engine" }), credentials);
+  assert.equal(calls.length, 2);
+  assert.equal(new URL(calls[1]).pathname, "/api/turn-server/credentials");
+});
+
+test("a transient public keyring outage can use managed issuance while key validation and explicit modes stay authoritative", async t => {
+  const fixture = require("./fixtures/local-turn-v1.json");
+  const calls = [];
+  let response = () => new Response(null, {status:503});
+  t.mock.method(globalThis, "fetch", async (url, options) => {
+    calls.push("key");
+    assert.equal(new Headers(options.headers).has("authorization"), false);
+    return response();
+  });
+  const options = { projectEndpoint:fixture.projectEndpoint, turnDomain:fixture.domain, turnRealm:fixture.realm, credentials:{ clientId:fixture.app.clientId,clientSecret:fixture.app.clientSecret }, fetch: async () => {calls.push("issue");return Response.json(credentials);} };
+  assert.deepEqual(await createTURNCredentials(options), credentials);
+  assert.deepEqual(calls, ["key","issue"]);
+  await assert.rejects(createTURNCredentials({...options,mode:"app"}), {status:503});
+  response = () => new Response("wrong key");
+  await assert.rejects(createTURNCredentials(options));
+  response = () => new Response(null, {status:403});
+  await assert.rejects(createTURNCredentials(options), {status:403});
+  assert.deepEqual(calls, ["key","issue","key","key","key"]);
+});
+
+test("local TURN mode skips project discovery and key lookup", async t => {
+  const fixture = require("./fixtures/local-turn-v1.json");
+  const fetch = async () => assert.fail("unexpected network request");
+  const client = new RstreamTunnelsClient({
+    projectEndpoint: fixture.projectEndpoint,
+    credentials: { clientId: fixture.app.clientId, clientSecret: fixture.app.clientSecret },
+    fetch,
+  });
+  t.after(() => client.close());
+  const options = { mode: "local", now: fixture.now, ttlSeconds: fixture.ttl, fetch };
+  await assert.rejects(client.turn.createCredentials(options), /public key/);
+  const local = await client.turn.createCredentials({
+    ...options, serverPublicKeyHex: fixture.app.serverPublicKeyHex,
+    turnDomain: fixture.domain, turnRealm: fixture.realm,
+  });
+  assert.equal(local.credential, fixture.app.credential);
+  await assert.rejects(createTURNCredentials({ ...options, credentials: { token: "opaque" } }));
 });

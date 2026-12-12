@@ -1519,62 +1519,44 @@ test("list clients without params omits the params query", async () => {
   }
 });
 
-test("resource get requests encode path identifiers", async () => {
-  const originalFetch = global.fetch;
-  const calls = [];
-  global.fetch = async (input, init) => {
-    calls.push({
-      authorization: init.headers.get("Authorization"),
-      method: init.method,
-      url: input.toString(),
-    });
-    if (input.toString().includes("/api/clients/")) {
-      return new Response(
-        JSON.stringify({
-          id: "client/tenant",
-          status: "online",
-        }),
-        {
-          headers: { "Content-Type": "application/json" },
-          status: 200,
-        },
-      );
-    }
-    return new Response(
-      JSON.stringify({
-        client_id: "client-id",
-        id: "tunnel/tenant",
-        status: "online",
-      }),
-      {
-        headers: { "Content-Type": "application/json" },
-        status: 200,
-      },
-    );
-  };
+test("resource get requests select one exact visible inventory row", async () => {
+  const id = "tenant/001?view=demo";
+  const client = new RstreamTunnelsClient({
+    engine: "project-endpoint.cluster.example.rstream.test:443",
+    credentials: { token: "token" },
+  });
+  const cases = [
+    { rows: [{ id, status: "online", client_id: "agent" }] },
+    { rows: [], status: 404 },
+    { rows: [{ labels: { env: "dev" } }], error: /list|projection/i },
+    { rows: [{ id: "other", client_id: "agent", status: "online" }], error: /unexpected|match/i },
+    { rows: [{ id }, { id }], error: /unexpected|multiple/i },
+    { httpStatus: 403, status: 403 },
+  ];
   try {
-    const client = new RstreamTunnelsClient({
-      credentials: { token: "token" },
-      engine: "project-endpoint.cluster.example.rstream.test:443",
-    });
-    const tunnel = await client.tunnels.get(" tunnel/tenant?view=admin ");
-    const connectedClient = await client.clients.get(" client/tenant?x=1 ");
-    assert.equal(tunnel.id, "tunnel/tenant");
-    assert.equal(connectedClient.id, "client/tenant");
-    assert.deepEqual(calls, [
-      {
-        authorization: "Bearer token",
-        method: "GET",
-        url: "https://project-endpoint.cluster.example.rstream.test:443/api/tunnels/tunnel%2Ftenant%3Fview%3Dadmin",
-      },
-      {
-        authorization: "Bearer token",
-        method: "GET",
-        url: "https://project-endpoint.cluster.example.rstream.test:443/api/clients/client%2Ftenant%3Fx%3D1",
-      },
-    ]);
+    for (const kind of ["clients", "tunnels"]) {
+      for (const tc of cases) {
+        const originalFetch = global.fetch;
+        global.fetch = async (input, init) => {
+          const url = new URL(input);
+          assert.equal(url.pathname, "/api/" + kind);
+          assert.equal(init.method, "GET");
+          assert.equal(init.headers.get("Authorization"), "Bearer token");
+          assert.deepEqual(JSON.parse(url.searchParams.get("params")), { filters: { id }, limit: 1 });
+          return Response.json(tc.rows ?? { message: "denied" }, { status: tc.httpStatus ?? 200 });
+        };
+        try {
+          const request = client[kind].get(" " + id + " ");
+          if (tc.status) await assert.rejects(request, { status: tc.status });
+          else if (tc.error) await assert.rejects(request, tc.error);
+          else assert.equal((await request).id, id);
+        } finally {
+          global.fetch = originalFetch;
+        }
+      }
+    }
   } finally {
-    global.fetch = originalFetch;
+    await client.close();
   }
 });
 
