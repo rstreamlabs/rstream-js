@@ -1,5 +1,11 @@
 # @rstreamlabs/rstream
 
+## 3.13.0
+
+### Minor Changes
+
+- 3c0d4bc: Issue short-lived Engine grants with `client.tokens.issue()` or delegate explicitly with `client.tokens.create()`.
+
 ## 3.12.2
 
 ### Patch Changes

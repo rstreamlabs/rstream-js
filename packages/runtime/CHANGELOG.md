@@ -1,5 +1,19 @@
 # @rstreamlabs/runtime
 
+## 0.10.9
+
+### Patch Changes
+
+- Updated dependencies [3c0d4bc]
+- Updated dependencies [9ac5be3]
+- Updated dependencies [1e8ab57]
+- Updated dependencies [aceceef]
+- Updated dependencies [cb78ebe]
+- Updated dependencies [6430f85]
+- Updated dependencies [e537342]
+  - @rstreamlabs/rstream@3.13.0
+  - @rstreamlabs/tunnels@4.2.0
+
 ## 0.10.8
 
 ### Patch Changes

@@ -1,5 +1,21 @@
 # @rstreamlabs/tunnels
 
+## 4.2.0
+
+### Minor Changes
+
+- 9ac5be3: Export the native Engine OpenAPI document, including health, managed WebTTY, and typed TURN error responses.
+- aceceef: Follow filtered client and tunnel inventories as async snapshots in Node.js and browsers. Share projection and update handling with the React hook.
+
+### Patch Changes
+
+- 1e8ab57: Read clients and tunnels by ID through the filtered Engine inventory.
+- cb78ebe: Describe the tunnel fields and projected events returned by the Engine in the exported OpenAPI document.
+- 6430f85: Derive TURN credentials locally when an expiring personal access token indicates relay allocation through its signed header or embedded permissions and the client has the relay settings.
+- e537342: Use cached relay metadata for local TURN derivation and issue directly at the Engine when it is the only configured target. For managed issuance with a bearer, set `apiUrl` or `controlPlaneCredentials`.
+- Updated dependencies [3c0d4bc]
+  - @rstreamlabs/rstream@3.13.0
+
 ## 4.1.2
 
 ### Patch Changes
