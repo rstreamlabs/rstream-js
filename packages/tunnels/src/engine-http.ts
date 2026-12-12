@@ -1,5 +1,7 @@
 // See LICENSE file in the project root for license information.
 
+import { inventoryURL } from "./inventory-state";
+import type { InventoryFilters } from "./inventory-state";
 import { normalizeEngineAddress } from "./resolution";
 import { readBoundedText } from "./http-lifetime";
 import { requestLifetime } from "./http-lifetime";
@@ -64,6 +66,9 @@ export class EngineHTTP {
   }
   get usesMTLS(): boolean {
     return hasClientCertificate(this.options.tls);
+  }
+  get signal(): AbortSignal {
+    return this.closed.signal;
   }
   async close(): Promise<void> {
     this.closed.abort(new Error("Engine HTTP client is closed."));
@@ -168,6 +173,7 @@ export class EngineHTTP {
   async eventStream(
     engine: string,
     options: RequestInit,
+    filters?: InventoryFilters,
   ): Promise<{ response: Response; close(): void }> {
     const lifetime = requestLifetime(
       [this.closed.signal, options.signal],
@@ -180,7 +186,7 @@ export class EngineHTTP {
         throw new Error("Use a token or mTLS, not both.");
       headers.set("Accept", "text/event-stream");
       const fetch = await this.transport(false);
-      const response = await fetch(`${base}/sse`, {
+      const response = await fetch(inventoryURL(base + "/sse", filters).href, {
         method: "GET",
         headers,
         credentials: "omit",

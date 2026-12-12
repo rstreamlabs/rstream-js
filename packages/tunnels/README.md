@@ -91,6 +91,10 @@ object. Check a field before using it, or request it in the list scope. The
 full `Client` and `Tunnel` models remain available for complete objects;
 webhook payloads continue to use their full schemas.
 
+Use `clients.get(id)` or `tunnels.get(id)` to read one full record.
+Both use the same list permission and return a 404 error for an empty match.
+For credentials that select only some fields, use `list({ filters: { id }, limit: 1 })`.
+
 Managed engines apply `resources.tunnels.scopes.clients.list`
 and `resources.tunnels.scopes.tunnels.list` independently. Each accepts
 `true`, `false`, or `{ filters, select }`. A denied REST list returns 403;
@@ -100,6 +104,24 @@ visibility. Scope checks are enforced by the engine for both REST and watch
 responses.
 
 ## Watch Streams
+
+A Node.js service can follow the latest visible inventory with its Engine credentials:
+
+```ts
+for await (const snapshot of client.watchInventory({
+  filters: { tunnels: { status: "online" } },
+  signal,
+})) {
+  registry.replaceTunnels(snapshot.tunnels, snapshot.stale);
+}
+```
+
+Use `filters.clients` to follow clients, or omit `filters` to follow both.
+On interruption the last view becomes stale. A fresh Engine snapshot replaces
+it on reconnect. A slow reader receives the latest view. Breaking the loop
+closes the stream. See the [list](https://github.com/rstreamlabs/rstream-js/tree/main/packages/tunnels/examples/api-list-inventory)
+and [watch](https://github.com/rstreamlabs/rstream-js/tree/main/packages/tunnels/examples/api-watch-tunnels)
+examples. Run either with Node.js and the usual `RSTREAM_ENGINE` and `RSTREAM_AUTHENTICATION_TOKEN` environment variables.
 
 Use [watch live Engine state](https://github.com/rstreamlabs/rstream-js/blob/main/docs/browser/000-watch.md) to mint a
 read-only watch token and connect from Node.js using WebSocket, or follow

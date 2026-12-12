@@ -2,6 +2,9 @@
 
 import { getTunnelsProjectEngine } from "@rstreamlabs/rstream";
 import { createClientCredentialsToken } from "@rstreamlabs/rstream";
+import { watchInventory } from "./inventory";
+import type { InventoryFilters } from "./inventory-state";
+import type { InventoryWatchOptions } from "./inventory";
 import { EngineHTTP } from "./engine-http";
 import { hasClientCertificate } from "./engine-http";
 import { isClientCredentials } from "@rstreamlabs/rstream";
@@ -140,6 +143,10 @@ export class RstreamTunnelsClient {
 
   get usesMTLS(): boolean {
     return this.http.usesMTLS;
+  }
+
+  get closedSignal(): AbortSignal {
+    return this.http.signal;
   }
 
   async close(): Promise<void> {
@@ -352,15 +359,24 @@ export class RstreamTunnelsClient {
     ).token;
   }
 
+  public watchInventory(options: InventoryWatchOptions = {}) {
+    return watchInventory({ ...options, client: this });
+  }
+
   public async openEventStream(
     signal?: AbortSignal,
+    filters?: InventoryFilters,
   ): Promise<{ response: Response; close(): void }> {
     const engine = await this.getEngine();
     const token = await this.getToken(engine);
-    return this.http.eventStream(engine, {
-      signal,
-      headers: token ? { Authorization: `Bearer ${token}` } : undefined,
-    });
+    return this.http.eventStream(
+      engine,
+      {
+        signal,
+        headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+      },
+      filters,
+    );
   }
 
   public async request<T>(
