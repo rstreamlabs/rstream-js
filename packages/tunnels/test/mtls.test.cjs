@@ -91,7 +91,7 @@ test("automatic TURN fallback honors status, response validation and cancellatio
   t.after(() => client.close());
   for (const status of [400, 401, 403, 404, 409, 429, 500, 502, 503, 504]) {
     const previous = engineCalls;
-    const options = { client, projectEndpoint: "project", fetch: async () => Response.json({ error: "denied" }, { status }) };
+    const options = { client, projectEndpoint: "project", apiUrl: "https://managed.test", fetch: async () => Response.json({ error: "denied" }, { status }) };
     if ([502, 503, 504].includes(status)) {
       assert.deepEqual(await createTURNCredentials(options), credentials);
       assert.equal(engineCalls, previous + 1);
@@ -101,10 +101,10 @@ test("automatic TURN fallback honors status, response validation and cancellatio
     }
   }
   const previous = engineCalls;
-  await assert.rejects(createTURNCredentials({ client, projectEndpoint: "project", fetch: async () => Response.json({ bad: true }) }));
-  await assert.rejects(createTURNCredentials({ client, projectEndpoint: "project", fetch: async () => { const error = new Error("untrusted"); error.code = "CERT_HAS_EXPIRED"; throw error; } }));
+  await assert.rejects(createTURNCredentials({ client, projectEndpoint: "project", apiUrl: "https://managed.test", fetch: async () => Response.json({ bad: true }) }));
+  await assert.rejects(createTURNCredentials({ client, projectEndpoint: "project", apiUrl: "https://managed.test", fetch: async () => { const error = new Error("untrusted"); error.code = "CERT_HAS_EXPIRED"; throw error; } }));
   const controller = new AbortController(); controller.abort();
-  await assert.rejects(createTURNCredentials({ client, projectEndpoint: "project", signal: controller.signal, fetch: async (_input, init) => { init.signal.throwIfAborted(); return Response.json(credentials); } }));
+  await assert.rejects(createTURNCredentials({ client, projectEndpoint: "project", apiUrl: "https://managed.test", signal: controller.signal, fetch: async (_input, init) => { init.signal.throwIfAborted(); return Response.json(credentials); } }));
   assert.equal(engineCalls, previous);
 });
 
@@ -232,8 +232,9 @@ test("an Engine-only bearer issues directly even when the SDK has a default API 
   t.after(() => client.close());
   assert.deepEqual(await client.turn.createCredentials({ fetch: () => assert.fail("unexpected Control plane request") }), credentials);
   assert.deepEqual(calls, ["https://device.engine.test:7443/api/turn-server/credentials"]);
+  assert.deepEqual(await client.turn.createCredentials({ projectEndpoint: "device", fetch: () => assert.fail("leaked device credential") }), credentials);
   await assert.rejects(client.turn.createCredentials({mode:"api", fetch: () => assert.fail("unexpected control request")}), /Project ID or project endpoint/);
-  assert.equal(calls.length, 1);
+  assert.equal(calls.length, 2);
 });
 
 test("automatic mode reuses already-resolved project metadata for offline derivation", async t => {
@@ -272,4 +273,23 @@ test("a transient public keyring outage can use managed issuance while key valid
   response = () => new Response(null, {status:403});
   await assert.rejects(createTURNCredentials(options), {status:403});
   assert.deepEqual(calls, ["key","issue","key","key","key"]);
+});
+
+test("local TURN mode skips project discovery and key lookup", async t => {
+  const fixture = require("./fixtures/local-turn-v1.json");
+  const fetch = async () => assert.fail("unexpected network request");
+  const client = new RstreamTunnelsClient({
+    projectEndpoint: fixture.projectEndpoint,
+    credentials: { clientId: fixture.app.clientId, clientSecret: fixture.app.clientSecret },
+    fetch,
+  });
+  t.after(() => client.close());
+  const options = { mode: "local", now: fixture.now, ttlSeconds: fixture.ttl, fetch };
+  await assert.rejects(client.turn.createCredentials(options), /public key/);
+  const local = await client.turn.createCredentials({
+    ...options, serverPublicKeyHex: fixture.app.serverPublicKeyHex,
+    turnDomain: fixture.domain, turnRealm: fixture.realm,
+  });
+  assert.equal(local.credential, fixture.app.credential);
+  await assert.rejects(createTURNCredentials({ ...options, credentials: { token: "opaque" } }));
 });

@@ -320,7 +320,14 @@ export class RstreamTunnelsClient {
   }
 
   get turn(): RstreamTURNResource {
-    return new RstreamTURNResource(this);
+    return new RstreamTURNResource(
+      this,
+      Boolean(
+        this.config?.controlPlaneCredentials ||
+        this.config?.apiUrl?.trim() ||
+        readEnvironment().apiUrl,
+      ),
+    );
   }
 
   public async getToken(engine?: string): Promise<string | undefined> {

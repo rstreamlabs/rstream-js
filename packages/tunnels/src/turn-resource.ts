@@ -11,7 +11,10 @@ import type { TURNCredentials } from "@rstreamlabs/rstream";
 export class RstreamTURNResource {
   private readonly client: RstreamTunnelsClient;
 
-  constructor(client: RstreamTunnelsClient) {
+  constructor(
+    client: RstreamTunnelsClient,
+    private readonly managed = false,
+  ) {
     this.client = client;
   }
 
@@ -53,17 +56,27 @@ export class RstreamTURNResource {
       options.clusterDomain === undefined
         ? await this.client.getTURNTarget()
         : cached;
+    const engineOnly =
+      !this.managed &&
+      !options.apiUrl?.trim() &&
+      !options.controlPlaneCredentials &&
+      !options.projectId &&
+      this.client.configuredEngine &&
+      credentials &&
+      "token" in credentials;
     return await createTURNCredentials({
       client: this.client,
       signal: options.signal,
-      apiUrl: options.apiUrl ?? this.client.apiUrl,
+      apiUrl: engineOnly ? undefined : (options.apiUrl ?? this.client.apiUrl),
       fetch: options.fetch,
       requestTimeoutMilliseconds: options.requestTimeoutMilliseconds,
       clusterDomain: options.clusterDomain,
       controlPlaneHeaders:
         options.controlPlaneHeaders ?? this.client.controlPlaneHeaders,
-      controlPlaneCredentials:
-        options.controlPlaneCredentials ?? this.client.controlPlaneCredentials,
+      controlPlaneCredentials: engineOnly
+        ? undefined
+        : (options.controlPlaneCredentials ??
+          this.client.controlPlaneCredentials),
       credentials,
       engine: options.engine,
       keyringBaseUrl: options.keyringBaseUrl,

@@ -165,8 +165,17 @@ TURN credentials are short-lived. `ttlSeconds` is optional, defaults to 600 for
 local derivation, and must be an integer between 1 and 3600 seconds. PAT-backed
 credentials are additionally capped by the PAT expiration. `turnDomain` is the
 relay hostname used in ICE URLs; `turnRealm` is the authentication scope used
-for key derivation. Automatic mode uses explicit or already-resolved relay metadata for local derivation. An application can supply `serverPublicKeyHex` to derive offline. With just an Engine address and bearer token, the client requests credentials there. Lower-level local derivation keeps them explicit because a regional
-relay can belong to a different global realm.
+for key derivation. A regional relay can belong to a different global realm.
+
+Automatic mode uses explicit or cached relay metadata for local derivation.
+An Engine-only bearer or a client certificate uses the Engine directly when
+local derivation is unavailable. A managed client can request issuance from
+the Control plane.
+
+Use `mode: "local"` to require offline derivation. An application also needs
+`serverPublicKeyHex`. The `"app"` and `"pat"` modes select a derivation method
+and can look up missing metadata. The `"engine"` and `"api"` modes select a
+single issuer.
 
 ## Webhooks
 

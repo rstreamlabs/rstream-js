@@ -44,6 +44,7 @@ const turnTokenClaimsSchema = z.object({
 
 export const turnCredentialModeSchema = z.enum([
   "auto",
+  "local",
   "api",
   "engine",
   "app",
@@ -305,6 +306,12 @@ function resolveMode(
   options: CreateTURNCredentialsOptions,
 ): TURNCredentialMode {
   const requested = turnCredentialModeSchema.parse(options.mode ?? "auto");
+  if (requested === "local") {
+    if (!isClientCredentials(options.credentials)) return "pat";
+    if (!normalizeOptionalString(options.serverPublicKeyHex))
+      throw new Error("Offline TURN derivation requires the relay public key.");
+    return "app";
+  }
   if (requested !== "auto") return requested;
   if (options.client?.usesMTLS || hasClientCertificate(options.tls))
     return "engine";
@@ -766,7 +773,10 @@ async function issueTURNCredentials(
   const projectEndpoint = normalizeOptionalString(options.projectEndpoint);
   if (
     mode === "auto" &&
-    !projectEndpoint &&
+    (!projectEndpoint ||
+      (isTokenCredentials(options.credentials) &&
+        !options.apiUrl?.trim() &&
+        !options.controlPlaneCredentials)) &&
     !normalizeOptionalString(options.projectId) &&
     (options.client?.configuredEngine || options.engine)
   )
