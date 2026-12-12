@@ -25,6 +25,8 @@ npm test
 
 Use the affected package's scripts for focused development. After changing React exports or dependency requirements, run `npm run test:react-consumer` after building the workspace. It installs the packed SDK in separate applications, verifies supported React versions share the host instance, and checks that an incompatible React 18 application is rejected during installation. Runtime tests include a local TLS/protobuf fixture; real-engine tests are opt-in and need an explicitly configured engine. See the [runtime guide](packages/runtime/README.md) for those commands.
 
+To check the Engine inventory contract, set `RSTREAM_ENGINE`, `RSTREAM_AUTHENTICATION_TOKEN` and `RSTREAM_INVENTORY_E2E_TUNNEL_ID` to a running fixture with a visible tunnel and client. Use `NODE_EXTRA_CA_CERTS` for a private CA. Run `npm run test:e2e:inventory --workspace=@rstreamlabs/tunnels` after building the package.
+
 ## Changes
 
 Follow [CODING_STYLE.md](CODING_STYLE.md), preserve package exports and update the owning guide when changing public behavior. Keep cross-package API changes coordinated, including configuration precedence and unsupported-feature errors. Add a regression test at the boundary affected by the change.
