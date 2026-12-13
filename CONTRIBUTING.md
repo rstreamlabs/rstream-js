@@ -31,7 +31,7 @@ To check the Engine inventory contract, set `RSTREAM_ENGINE`, `RSTREAM_AUTHENTIC
 
 Follow [CODING_STYLE.md](CODING_STYLE.md), preserve package exports and update the owning guide when changing public behavior. Keep cross-package API changes coordinated, including configuration precedence and unsupported-feature errors. Add a regression test at the boundary affected by the change.
 
-Use `npm run changeset` for published package changes that need a release entry. Documentation-only changes do not need a package version bump. See [Security](SECURITY.md) for private vulnerability reporting.
+Use `npm run changeset` for published package changes that need a release entry. For documentation, check `npm pack --dry-run --ignore-scripts ./packages/<name>`. Include a changeset for files shipped in the archive, including example READMEs. Documentation outside the archive needs no version bump. See [Security](SECURITY.md) for private vulnerability reporting.
 
 ## Protocol security
 

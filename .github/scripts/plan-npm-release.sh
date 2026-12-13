@@ -2,8 +2,8 @@
 
 set -euo pipefail
 
-if [[ $# -ne 1 ]]; then
-  echo "usage: $0 <plan>" >&2
+if [[ $# -ne 1 && ( $# -ne 2 || $2 != --check-files ) ]]; then
+  echo "usage: $0 <plan> [--check-files]" >&2
   exit 1
 fi
 
@@ -27,6 +27,15 @@ while IFS= read -r manifest; do
       exit 1
     fi
     rm -f "$error_log"
+    if [[ ${2:-} == --check-files ]]; then
+      changes=$(npm diff --diff="${name}@${version}" --diff="./$directory" --diff-name-only --ignore-scripts)
+      # Contributor dependencies can change without republishing package.json.
+      files=$(sed '/^package[.]json$/d' <<< "$changes")
+      if [[ -n "$files" ]]; then
+        printf 'Packed files differ from %s@%s. Add a changeset for %s.\n%s\n' "$name" "$version" "$name" "$files" >&2
+        exit 1
+      fi
+    fi
     continue
   fi
   if ! grep -Eq 'E404|404 Not Found' "$error_log"; then

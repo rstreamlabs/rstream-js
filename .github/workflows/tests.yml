@@ -77,6 +77,9 @@ jobs:
         run: npm run lint
       - name: Build
         run: npm run build
+      - name: Check published files before merging version updates
+        if: github.event_name == 'pull_request' && github.head_ref == 'changeset-release/main'
+        run: ./.github/scripts/plan-npm-release.sh "$RUNNER_TEMP/npm-plan.json" --check-files
       - name: Type-check
         run: npm run type-check
       - name: Verify packaged React consumers
