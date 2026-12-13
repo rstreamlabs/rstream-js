@@ -1,5 +1,11 @@
 # @rstreamlabs/webtty
 
+## 1.12.4
+
+### Patch Changes
+
+- 9934a57: Keep the setup instructions for the remote command and filesystem examples usable from the npm package as well as a source checkout.
+
 ## 1.12.3
 
 ### Patch Changes
