@@ -1,5 +1,12 @@
 # @rstreamlabs/terminal-ui
 
+## 0.1.4
+
+### Patch Changes
+
+- Updated dependencies [9934a57]
+  - @rstreamlabs/webtty@1.12.4
+
 ## 0.1.3
 
 ### Patch Changes
