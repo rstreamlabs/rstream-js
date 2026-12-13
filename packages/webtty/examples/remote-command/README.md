@@ -2,7 +2,9 @@
 
 Example of using `@rstreamlabs/webtty` to run collected and streaming commands through a WebTTY server.
 
-[Build the checkout](../../../../docs/000-building-from-source.md), then copy the example environment file from this directory.
+The example uses the WebTTY package two directories above it. If you cloned
+the repository, [build the SDK](https://github.com/rstreamlabs/rstream-js/blob/main/docs/000-building-from-source.md)
+first. From the example directory, copy the environment file.
 
 ```sh
 cp .env.local.example .env.local

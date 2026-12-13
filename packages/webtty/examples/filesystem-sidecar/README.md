@@ -5,14 +5,13 @@ sidecar, lists the directory and reads the file through both text and streaming
 methods. Use a disposable writable export. The write overwrites an existing
 file of the same name.
 
-[Build the checkout](../../../../docs/000-building-from-source.md) so this
-sample can load its local SDK dependency. Use an authorized HTTPS endpoint
-with a writable WebDAV sidecar at `/fs`. The
-[sidecar guide](https://rstream.io/docs/webtty/quickstart#add-a-filesystem-sidecar)
-explains server setup. If your endpoint advertises another `fs_path`, pass
-it as `fsPath` in the sample.
+Use an authorized HTTPS endpoint with a writable WebDAV sidecar at `/fs`.
+If the endpoint advertises another `fs_path`, pass it as `fsPath` in the
+sample. See [Add a filesystem sidecar](https://rstream.io/docs/webtty/quickstart#add-a-filesystem-sidecar).
 
-From this directory, copy the example environment file.
+The example uses the WebTTY package two directories above it. If you cloned
+the repository, [build the SDK](https://github.com/rstreamlabs/rstream-js/blob/main/docs/000-building-from-source.md)
+first. From the example directory, copy the environment file.
 
 ```sh
 cp .env.local.example .env.local
