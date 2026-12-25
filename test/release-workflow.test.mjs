@@ -23,3 +23,15 @@ test("promotion requires approval and publishes exact archives", () => {
   assert.match(candidateWorkflow, /id-token: write/);
   assert.match(candidateWorkflow, /needs:\n\s+- candidate\n\s+- publish/);
 });
+
+test("delegated release runs require a manual dispatch from main by the same actor", () => {
+  for (const job of ["version", "candidate"]) {
+    const condition = candidateWorkflow
+      .split("\n  " + job + ":")[1]
+      .split("runs-on:")[0];
+    assert.match(condition, /github\.event_name == 'workflow_dispatch'/);
+    assert.match(condition, /github\.ref == 'refs\/heads\/main'/);
+    assert.match(condition, /github\.actor == vars\.RELEASE_DISPATCH_ACTOR/);
+    assert.match(condition, /github\.triggering_actor == github\.actor/);
+  }
+});

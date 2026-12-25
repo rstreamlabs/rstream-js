@@ -26,7 +26,14 @@ concurrency:
 jobs:
   version:
     name: create or update version pull request
-    if: github.repository == 'rstreamlabs/rstream-js' && github.actor == vars.CI_ALLOWED_ACTOR && github.ref_name == 'main'
+    if: >-
+      github.repository == 'rstreamlabs/rstream-js' &&
+      github.ref == 'refs/heads/main' &&
+      github.triggering_actor == github.actor &&
+      (github.actor == vars.CI_ALLOWED_ACTOR ||
+       (github.event_name == 'workflow_dispatch' &&
+        vars.RELEASE_DISPATCH_ACTOR != '' &&
+        github.actor == vars.RELEASE_DISPATCH_ACTOR))
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -49,7 +56,14 @@ jobs:
   candidate:
     name: build and verify immutable npm candidate
     needs: version
-    if: github.repository == 'rstreamlabs/rstream-js' && github.actor == vars.CI_ALLOWED_ACTOR && github.ref_name == 'main'
+    if: >-
+      github.repository == 'rstreamlabs/rstream-js' &&
+      github.ref == 'refs/heads/main' &&
+      github.triggering_actor == github.actor &&
+      (github.actor == vars.CI_ALLOWED_ACTOR ||
+       (github.event_name == 'workflow_dispatch' &&
+        vars.RELEASE_DISPATCH_ACTOR != '' &&
+        github.actor == vars.RELEASE_DISPATCH_ACTOR))
     runs-on: ubuntu-latest
     outputs:
       publish: ${{ steps.release.outputs.publish }}
