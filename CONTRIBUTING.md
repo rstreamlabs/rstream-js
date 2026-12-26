@@ -33,6 +33,14 @@ Follow [CODING_STYLE.md](CODING_STYLE.md), preserve package exports and update t
 
 Use `npm run changeset` for published package changes that need a release entry. For documentation, check `npm pack --dry-run --ignore-scripts ./packages/<name>`. Include a changeset for files shipped in the archive, including example READMEs. Documentation outside the archive needs no version bump. See [Security](SECURITY.md) for private vulnerability reporting.
 
+## Release dispatch
+
+To delegate a manual run of [the release workflow](.github/workflows/release.yml),
+set the optional repository variable `RELEASE_DISPATCH_ACTOR` to the verified
+GitHub App login. Use `main` and the same login for a rerun. Pushes still
+require `CI_ALLOWED_ACTOR`. Review the candidate in `stable-release` before
+publishing to npm.
+
 ## Protocol security
 
 Review WebTTY authentication and cryptographic changes across the Node and browser runtimes. Preserve protocol-bound endpoint proofs, workspace credential verification, replay rejection and shared Go/C++ vectors. Keep security audit results outside the source tree and include the affected runtime checks in the release review.
