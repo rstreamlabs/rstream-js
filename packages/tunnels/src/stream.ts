@@ -94,6 +94,7 @@ const tokenTypeSchema = z.enum(["auth", "pat", "app", "unknown"]);
 
 const firewallRuleSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("none") }),
+  z.object({ kind: z.literal("guest"), source: z.literal("guest") }),
   z.object({ kind: z.literal("mtls") }),
   z.object({
     kind: z.literal("rstream_auth"),

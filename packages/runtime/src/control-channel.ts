@@ -7,6 +7,7 @@ import { FramedReader } from "./protocol";
 import { messageWithCloseControlChannelReq } from "./protocol";
 import { messageWithCloseTunnelReq } from "./protocol";
 import { messageWithHeartbeat } from "./protocol";
+import { verifiedGuest } from "./guest";
 import { messageWithOpenTunnelReq } from "./protocol";
 import { messageWithProxyConnRsp } from "./protocol";
 import { randomUUID } from "node:crypto";
@@ -27,6 +28,7 @@ import type { TLSSocket } from "node:tls";
 import type { TunnelProperties } from "./types";
 
 interface PendingTunnel {
+  guestMethod: string | undefined;
   reject: (error: Error) => void;
   resolve: (tunnel: BytestreamTunnel) => void;
 }
@@ -101,7 +103,12 @@ export class ControlChannel {
   public serverDetails(): ServerDetails | undefined {
     return this.options.serverDetails === undefined
       ? undefined
-      : { ...this.options.serverDetails };
+      : {
+          ...this.options.serverDetails,
+          ...(this.options.serverDetails.guestMethods
+            ? { guestMethods: [...this.options.serverDetails.guestMethods] }
+            : {}),
+        };
   }
 
   public done(): Promise<void> {
@@ -134,13 +141,23 @@ export class ControlChannel {
       });
     }
     const properties = normalizeBytestreamOptions(options);
+    const guest = verifiedGuest(
+      options,
+      this.options.serverDetails?.guestMethods,
+    );
     const requestId = randomUUID();
     const promise = new Promise<BytestreamTunnel>((resolve, reject) => {
-      this.pendingTunnels.set(requestId, { reject, resolve });
+      this.pendingTunnels.set(requestId, {
+        reject,
+        resolve,
+        guestMethod: guest?.method,
+      });
     });
     void promise.catch(() => undefined);
     try {
-      await this.write(messageWithOpenTunnelReq(requestId, properties));
+      await this.write(
+        messageWithOpenTunnelReq(requestId, properties, guest?.guest),
+      );
     } catch (error) {
       this.pendingTunnels.delete(requestId);
       throw error;
@@ -255,6 +272,14 @@ export class ControlChannel {
       return;
     }
     const properties = tunnelPropertiesFromPB(response.tunnelProperties);
+    if (pending.guestMethod && properties.guestAuth !== pending.guestMethod) {
+      const error = new RuntimeError("Engine did not confirm guest access.", {
+        code: "ERR_RSTREAM_PROTOCOL",
+      });
+      pending.reject(error);
+      this.fail(error);
+      return;
+    }
     const tunnel = new BytestreamTunnelImpl(this, properties);
     this.tunnels.set(tunnel.id, tunnel);
     pending.resolve(tunnel);

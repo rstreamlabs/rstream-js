@@ -6,10 +6,11 @@ import { RuntimeError } from "./errors";
 import { Buffer } from "node:buffer";
 import { EventEmitter } from "node:events";
 import { Socket } from "node:net";
+import type { GuestAccess } from "./types";
 import type { ServerDetails } from "./types";
 import type { TunnelProperties } from "./types";
 
-export const protocolVersion = "1.4.6";
+export const protocolVersion = "1.4.8";
 export const runtimeAgent = "rstream-js-runtime";
 export const runtimeChannel = "sdk";
 export const maxFrameSize = 65535;
@@ -138,6 +139,7 @@ export function tunnelPropertiesFromPB(
         }
       : undefined,
     allowCrossRegionRouting: wrapperBool(properties.allowCrossRegionRouting),
+    guestAuth: wrapperString(properties.guestAuth),
     challengeMode: wrapperBool(properties.challengeMode),
     creationDate: wrapperDate(properties.creationDate),
     datagramGuaranteedDelivery: wrapperBool(
@@ -208,6 +210,9 @@ export function serverDetailsFromPB(
 ): ServerDetails | undefined {
   if (details === undefined || details === null) return undefined;
   return {
+    ...(details.guestMethods?.length
+      ? { guestMethods: [...details.guestMethods] }
+      : {}),
     agent: wrapperString(details.agent),
     channel: wrapperString(details.channel),
     plan: wrapperString(details.plan),
@@ -260,10 +265,12 @@ export function messageWithCloseControlChannelReq(): PBMessage {
 export function messageWithOpenTunnelReq(
   requestId: string,
   properties: TunnelProperties,
+  guest?: GuestAccess,
 ): PBMessage {
   return new PB.Message({
     openTunnelReq: new PB.OpenTunnelReq({
       requestId,
+      guest: guest ? new PB.GuestAccess(guest) : undefined,
       tunnelProperties: tunnelPropertiesToPB(properties),
     }),
   });

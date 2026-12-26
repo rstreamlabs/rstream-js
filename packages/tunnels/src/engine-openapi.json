@@ -611,6 +611,11 @@
           "token_auth": {
             "type": "boolean"
           },
+          "guest_auth": {
+            "type": "string",
+            "enum": ["email", "google_workspace", "github_org", "microsoft_tenant", "password"],
+            "description": "Guest method on a published HTTPS link. Recipient lists and secrets are never returned."
+          },
           "rstream_auth": {
             "type": "boolean"
           },
