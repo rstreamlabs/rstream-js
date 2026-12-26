@@ -1215,6 +1215,120 @@ test("WebTTY E2E payload crypto encrypts and decrypts stream payloads", async ()
   );
 });
 
+test("WebTTY hybrid envelopes bind the endpoint suite, recipients and context", async () => {
+  const suite = webtty.webTTYHybridKeyEnvelopeSuite;
+  const id = await generateWebTTYE2EIdentity(suite);
+  assert.equal(id.publicKey.length, 1216);
+  assert.equal(id.privateKey.length, 32);
+  const recipient = { publicKey: id.publicKey };
+  const client = await createWebTTYE2EClientPayloadCrypto({
+    recipients: [recipient],
+  });
+  const grant = client.sessionKeyGrant;
+  assert.equal(client.cryptoInfo.keyAgreement, "HPKE X-Wing");
+  assert.equal(grant.keyEnvelopeSuite, suite);
+  assert.equal(grant.keyEnvelopes.length, 1);
+  const [envelope] = grant.keyEnvelopes;
+  assert.equal(envelope.encapsulatedKey.length, 1120);
+  const server = await createWebTTYE2EServerPayloadCrypto(grant, id);
+  const plaintext = new TextEncoder().encode("hybrid");
+  assert.deepEqual(
+    await client.decryptStdout(await server.encryptStdout(plaintext)),
+    plaintext,
+  );
+  const classic = await generateWebTTYE2EIdentity();
+  await assert.rejects(
+    createWebTTYE2EClientPayloadCrypto({
+      recipients: [recipient, { publicKey: classic.publicKey }],
+    }),
+  );
+  const corrupted = envelope.encapsulatedKey.slice();
+  corrupted[0] ^= 1;
+  for (const change of [
+    { keyEnvelopeSuite: "unknown" },
+    { keyEnvelopeSuite: "hpke-x25519-hkdf-sha256-aes-256-gcm" },
+    { payloadSuite: "aes-256-gcm-random-nonce" },
+    { keyContext: new Uint8Array([1]) },
+    { keyEnvelopes: [{ ...envelope, encapsulatedKey: corrupted }] },
+    {
+      keyEnvelopes: [{ ...envelope, encapsulatedKey: corrupted.slice(0, 32) }],
+    },
+  ]) {
+    await assert.rejects(
+      createWebTTYE2EServerPayloadCrypto({ ...grant, ...change }, id),
+    );
+  }
+  await assert.rejects(
+    createWebTTYE2EServerPayloadCrypto(grant, {
+      ...id,
+      publicKey: classic.publicKey,
+    }),
+  );
+});
+
+test("WebTTY checks hybrid trust file markers and scopes mixed stores", async (t) => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "webtty-hybrid-"));
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  const hybrid = await generateWebTTYE2EIdentity(webtty.webTTYHybridKeyEnvelopeSuite);
+  const classic = await generateWebTTYE2EIdentity();
+  const file = writeKnownServerKeysFile(home, hybrid);
+  const options = { env: { HOME: home }, target: "runtime", required: true };
+  await assert.rejects(createWebTTYE2EClientPayloadCryptoFromLocalTrust(options), /file crypto suite/);
+  const doc = JSON.parse(fs.readFileSync(file, "utf8"));
+  doc.crypto_suite = "webtty-e2e-xwing-hpke-aes-256-gcm-v1";
+  fs.writeFileSync(file, JSON.stringify(doc));
+  const result = await createWebTTYE2EClientPayloadCryptoFromLocalTrust(options);
+  assert.equal(result.cryptoInfo.keyAgreement, "HPKE X-Wing");
+  doc.crypto_suite = "webtty-e2e-mixed-v1";
+  doc.known_servers.push({
+    name: "other",
+    key_id: encodeWebTTYE2EKeyMaterial(classic.keyId),
+    public_key: encodeWebTTYE2EKeyMaterial(classic.publicKey),
+  });
+  fs.writeFileSync(file, JSON.stringify(doc));
+  const scoped = await createWebTTYE2EClientPayloadCryptoFromLocalTrust(options);
+  assert.equal(scoped.sessionKeyGrant.keyEnvelopes.length, 1);
+  assert.equal(scoped.cryptoInfo.keyAgreement, "HPKE X-Wing");
+  await assert.rejects(createWebTTYE2EClientPayloadCryptoFromLocalTrust({ env: { HOME: home }, required: true }));
+});
+
+test("WebTTY replays Go X-Wing stdin from recorded grant metadata", async () => {
+  const v = require("./fixtures/xwing-go.json");
+  const decode = (value) => new Uint8Array(Buffer.from(value, "base64"));
+  const publicKey = decode(v.public);
+  const keyId = await webtty.webTTYE2EKeyID(publicKey);
+  const keyContext = new TextEncoder().encode("webtty/test");
+  const crypto = await createWebTTYE2EReplayPayloadCryptoFromKeyGrant(
+    {
+      crypto: {
+        key_context_raw: Buffer.from(keyContext).toString("base64"),
+        key_envelope_suite: webtty.webTTYHybridKeyEnvelopeSuite,
+        key_envelopes: [
+          {
+            recipient_key_id: encodeWebTTYE2EKeyMaterial(keyId),
+            encapsulated_key: v.enc,
+            wrapped_key: v.wrapped,
+          },
+        ],
+        payload_key_id: v.id,
+        payload_suite: "aes-256-gcm",
+      },
+    },
+    { publicKey, privateKey: new Uint8Array(32) },
+  );
+  const plaintext = await crypto.decryptStdin({
+    ciphertext: decode(v.ciphertext),
+    plaintextLength: 5,
+    payloadCrypto: {
+      payloadSuite: "aes-256-gcm",
+      payloadKeyId: decode(v.id),
+      nonce: decode(v.nonce),
+      aadContext: keyContext,
+    },
+  });
+  assert.equal(new TextDecoder().decode(plaintext), "xwing");
+});
+
 test("WebTTY FIPS-compatible E2E suite uses P-256 and internally generated AES-GCM nonces", async () => {
   const keyEnvelopeSuite = "p256-hkdf-sha256-aes-256-gcm-random-nonce";
   const identity = await generateWebTTYE2EIdentity(keyEnvelopeSuite);
@@ -1593,6 +1707,7 @@ test("WebTTY replay rejects malformed base64 event material", () => {
 for (const keyEnvelopeSuite of [
   "hpke-x25519-hkdf-sha256-aes-256-gcm",
   "p256-hkdf-sha256-aes-256-gcm-random-nonce",
+  webtty.webTTYHybridKeyEnvelopeSuite,
 ]) {
   test(`WebTTY replay decrypts engine key grants and events with ${keyEnvelopeSuite}`, async () => {
     const identity = await generateWebTTYE2EIdentity(keyEnvelopeSuite);
@@ -1627,8 +1742,12 @@ for (const keyEnvelopeSuite of [
         payload_key_id: b64url(clientCrypto.sessionKeyGrant.payloadKeyId),
         payload_suite: clientCrypto.sessionKeyGrant.payloadSuite,
       },
-      recipient_id: "device-1",
-      recipient_kind: "workspace_device",
+      ...(keyEnvelopeSuite === webtty.webTTYHybridKeyEnvelopeSuite
+        ? {
+            recipient_id: b64url(sessionEnvelope.recipientKeyId),
+            recipient_kind: "public_key",
+          }
+        : { recipient_id: "device-1", recipient_kind: "workspace_device" }),
       wrapped_key: Buffer.from(sessionEnvelope.wrappedKey).toString("base64"),
     };
     const replayCrypto = await createWebTTYE2EReplayPayloadCryptoFromKeyGrant(
@@ -1902,6 +2021,17 @@ test("WebTTY reports actionable authenticated E2E trust errors", async () => {
 });
 
 test("WebTTY reports missing client endpoint identity after a verified server proof", async () => {
+  await checkServerProof(1, [1], /client endpoint identity/);
+  await checkServerProof(4, [4], /client endpoint identity/);
+});
+
+test("WebTTY rejects an altered hybrid offer before sending Open", async () => {
+  for (const offer of [[1], [4, 1], [4, 99], []]) {
+    await checkServerProof(4, offer, /server proof verification failed/);
+  }
+});
+
+async function checkServerProof(suite, offer, error) {
   await withAsyncFakeWebSocket(async () => {
     const encoder = new TextEncoder();
     const { privateKey, publicKey } = crypto.generateKeyPairSync("ec", {
@@ -1911,12 +2041,13 @@ test("WebTTY reports missing client endpoint identity after a verified server pr
       publicKey.export({ format: "der", type: "spki" }),
     );
     const encryptionKeyId = encoder.encode("server-encryption-key-id");
-    const encryptionPublicKey = encoder.encode("server-encryption-public-key");
+    const algorithm = suite === 4 ? webtty.webTTYHybridKeyEnvelopeSuite : "hpke-x25519-hkdf-sha256-aes-256-gcm";
+    const { publicKey: encryptionPublicKey } = await generateWebTTYE2EIdentity(algorithm);
     const signingKeyId = encoder.encode("server-signing-key-id");
     const sessionNonce = encoder.encode("nonce-1");
     const transcript = {
       authRequirement: "client-proof",
-      keyEnvelopeSuites: ["hpke-x25519-hkdf-sha256-aes-256-gcm"],
+      keyEnvelopeSuites: [algorithm],
       payloadSuites: ["aes-256-gcm"],
       projectId: "project-1",
       protocolVersion: "webtty-1",
@@ -1956,7 +2087,7 @@ test("WebTTY reports missing client endpoint identity after a verified server pr
       data: encode({
         serverHello: {
           authRequirement: 2,
-          keyEnvelopeSuites: [1],
+          keyEnvelopeSuites: offer,
           payloadSuites: [1],
           projectId: { value: "project-1" },
           protocolVersion: 1,
@@ -1964,7 +2095,7 @@ test("WebTTY reports missing client endpoint identity after a verified server pr
           serverIdentity: {
             encryptionKeyId,
             encryptionPublicKey,
-            keyEnvelopeSuite: 1,
+            keyEnvelopeSuite: suite,
             signatureSuite: 1,
             signingKeyId,
             signingPublicKey,
@@ -1984,12 +2115,11 @@ test("WebTTY reports missing client endpoint identity after a verified server pr
     });
     await ws.waitForClose();
     assert.equal(errors.length, 1);
-    assert.match(errors[0], /client proof/);
-    assert.match(errors[0], /client endpoint identity/);
+    assert.match(errors[0], error);
     assert.equal(ws.closeCalls, 1);
     assert.equal(ws.sent.length, 0);
   });
-});
+}
 
 test("WebTTY writeStdinAsync supports asynchronous payload crypto", async () => {
   await withAsyncFakeWebSocket(async () => {

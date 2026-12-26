@@ -52,9 +52,11 @@
     "typescript-config": "*"
   },
   "dependencies": {
+    "@hpke/core": "1.10.1",
+    "@hpke/hybridkem-x-wing": "0.7.1",
+    "@rstreamlabs/filesystem": "^0.3.3",
     "protobufjs": "^8.8.1",
-    "ws": "^8.23.0",
-    "@rstreamlabs/filesystem": "^0.3.3"
+    "ws": "^8.23.0"
   },
   "publishConfig": {
     "access": "public"

@@ -2,6 +2,7 @@
 
 export * from "./auth-proof";
 export * from "./e2e-crypto";
+export { webTTYHybridKeyEnvelopeSuite } from "./hybrid-profile";
 export * from "./execution";
 export * from "./filesystem";
 export type { WebTTYManagedCapabilities } from "./managed";

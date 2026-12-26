@@ -254,6 +254,7 @@ function keyEnvelopeSuiteCode(
   if (value === "hpke-x25519-hkdf-sha256-aes-256-gcm" || value === undefined) {
     return 1;
   }
+  if (value === "hpke-xwing-hkdf-sha256-aes-256-gcm") return 4;
   if (value === "hpke-x25519-hkdf-sha256-chacha20-poly1305") return 2;
   if (value === "p256-hkdf-sha256-aes-256-gcm-random-nonce") return 3;
   return 0;
