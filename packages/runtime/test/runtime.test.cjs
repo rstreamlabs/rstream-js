@@ -214,7 +214,7 @@ class RuntimeProtocolHarness {
           ok: {
             clientId: "client-1",
             liveness: this.options.liveness,
-            serverDetails: { agent: { value: "runtime-test-engine" } },
+            serverDetails: { agent: { value: "runtime-test-engine" }, guestMethods:this.options.guestMethods },
           },
         },
       });
@@ -317,6 +317,7 @@ class RuntimeProtocolHarness {
         requestId: request.requestId,
         tunnelProperties: {
           ...props,
+          ...(request.guest?{guestAuth:{value:"email"}}:{}),
           hostname: props.hostname ?? { value: "app.t.example.test" },
           id: { value: "tun-1" },
           port: props.port ?? { value: 443 },
@@ -1315,4 +1316,20 @@ test("CORS policy survives control-channel creation and rejects incompatible opt
   await assert.rejects(() => ctrl.createTunnel({ protocol: "tls", httpCors: policy }), /published HTTP/);
   await assert.rejects(() => ctrl.createTunnel({ publish: false, httpCors: policy }), /published HTTP/);
   assert.equal(engine.openTunnelMessages.length, 1);
+});
+
+test("guest policy is private to creation and capability checked before opening",async(t)=>{
+ const engine=await new RuntimeProtocolHarness({guestMethods:["email"]}).start();
+ t.after(()=>engine.close());
+ const ctrl=await new Client({engine:engine.engine,tls:{rejectUnauthorized:false},token:"token-1"}).connect();
+ t.after(()=>ctrl.close());
+ const guest={emails:["a@example.org"]};
+ const tunnel=await ctrl.createTunnel({protocol:"http",auth:{guest}});
+ assert.deepEqual(engine.openTunnelMessages[0].guest.emails,guest.emails);
+ assert.equal(tunnel.properties().guestAuth,"email");
+ assert.ok(!JSON.stringify(tunnel.properties()).includes("a@example"));
+ for (const bad of [{publish:false},{mtlsAuth:true},{auth:{guest,rstream:true}},{auth:{guest:{githubOrg:"team"}}},{auth:{guest:{...guest,password:"secret"}}},{guestAuth:"email"}]){
+ await assert.rejects(ctrl.createTunnel({protocol:"http",auth:{guest},...bad}));
+ }
+ assert.equal(engine.openTunnelMessages.length,1);
 });

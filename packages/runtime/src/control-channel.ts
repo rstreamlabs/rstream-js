@@ -7,6 +7,7 @@ import { FramedReader } from "./protocol";
 import { messageWithCloseControlChannelReq } from "./protocol";
 import { messageWithCloseTunnelReq } from "./protocol";
 import { messageWithHeartbeat } from "./protocol";
+import { verifiedGuest } from "./guest";
 import { messageWithOpenTunnelReq } from "./protocol";
 import { messageWithProxyConnRsp } from "./protocol";
 import { randomUUID } from "node:crypto";
@@ -101,7 +102,12 @@ export class ControlChannel {
   public serverDetails(): ServerDetails | undefined {
     return this.options.serverDetails === undefined
       ? undefined
-      : { ...this.options.serverDetails };
+      : {
+          ...this.options.serverDetails,
+          ...(this.options.serverDetails.guestMethods
+            ? { guestMethods: [...this.options.serverDetails.guestMethods] }
+            : {}),
+        };
   }
 
   public done(): Promise<void> {
@@ -134,13 +140,17 @@ export class ControlChannel {
       });
     }
     const properties = normalizeBytestreamOptions(options);
+    const guest = verifiedGuest(
+      options,
+      this.options.serverDetails?.guestMethods,
+    );
     const requestId = randomUUID();
     const promise = new Promise<BytestreamTunnel>((resolve, reject) => {
       this.pendingTunnels.set(requestId, { reject, resolve });
     });
     void promise.catch(() => undefined);
     try {
-      await this.write(messageWithOpenTunnelReq(requestId, properties));
+      await this.write(messageWithOpenTunnelReq(requestId, properties, guest));
     } catch (error) {
       this.pendingTunnels.delete(requestId);
       throw error;

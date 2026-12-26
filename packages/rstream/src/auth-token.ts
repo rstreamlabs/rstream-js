@@ -10,6 +10,34 @@ import type { JwtPayload } from "jsonwebtoken";
 
 const nonEmptyStringSchema = z.string().trim().min(1);
 
+const domain = z
+  .string()
+  .regex(
+    /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/i,
+  )
+  .max(253);
+const until = z.iso.datetime({ offset: true }).optional();
+export const guestBoundsSchema = z.union([
+  z
+    .strictObject({
+      emails: z.array(z.email()).min(1).max(128).optional(),
+      emailDomains: z.array(domain).min(1).max(128).optional(),
+      until,
+    })
+    .refine(
+      (v) =>
+        (v.emails?.length ?? 0) + (v.emailDomains?.length ?? 0) > 0 &&
+        (v.emails?.length ?? 0) + (v.emailDomains?.length ?? 0) <= 128,
+    ),
+  z.strictObject({ googleWorkspace: domain, until }),
+  z.strictObject({
+    githubOrg: z.string().regex(/^[a-z0-9](?:[a-z0-9-]{0,37}[a-z0-9])?$/i),
+    until,
+  }),
+  z.strictObject({ microsoftTenant: z.guid(), until }),
+  z.strictObject({ password: z.literal(true), until }),
+]);
+
 export const authTokenPermissionsSchema = z.array(z.string());
 
 export const authTokenTunnelsScopesSchema = z
@@ -19,6 +47,7 @@ export const authTokenTunnelsScopesSchema = z
         z.boolean(),
         z
           .object({
+            guests: guestBoundsSchema.optional(),
             filters: filters(
               tunnelSchema.omit({
                 client_id: true,

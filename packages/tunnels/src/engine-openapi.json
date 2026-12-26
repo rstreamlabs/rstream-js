@@ -607,6 +607,11 @@
           "token_auth": {
             "type": "boolean"
           },
+          "guest_auth": {
+            "type": "string",
+            "enum": ["email", "google_workspace", "github_org", "microsoft_tenant", "password"],
+            "description": "Guest method on a published HTTPS link. Recipient lists and secrets are never returned."
+          },
           "rstream_auth": {
             "type": "boolean"
           },
@@ -3412,6 +3417,9 @@
           },
           "403": {
             "$ref": "#/components/responses/Forbidden"
+          },
+          "503": {
+            "description": "The watch is temporarily unavailable. Retry with backoff and use the fresh initial snapshot after reconnecting."
           }
         },
         "x-rstream-required-rules": [
@@ -3462,6 +3470,9 @@
           },
           "403": {
             "$ref": "#/components/responses/Forbidden"
+          },
+          "503": {
+            "description": "The watch is temporarily unavailable. Retry with backoff and use the fresh initial snapshot after reconnecting."
           }
         },
         "x-rstream-required-rules": [
