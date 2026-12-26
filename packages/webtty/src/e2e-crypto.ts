@@ -1,5 +1,7 @@
 // See LICENSE file in the project root for license information.
 
+import { webTTYHybridKeyEnvelopeSuite } from "./hybrid-profile";
+import { xWingPublicKeySize } from "./hybrid-profile";
 import type { WebTTYE2EKeyEnvelopeSuite } from "./webtty";
 import type { WebTTYE2EPayloadCipherSuite } from "./webtty";
 import type { WebTTYEncryptedPayload } from "./webtty";
@@ -105,6 +107,21 @@ export async function generateWebTTYE2EIdentity(
   keyEnvelopeSuite: WebTTYE2EKeyEnvelopeSuite = nominalKeyEnvelopeSuite,
 ): Promise<WebTTYE2EIdentity> {
   payloadSuiteForKeyEnvelopeSuite(keyEnvelopeSuite);
+  if (keyEnvelopeSuite === webTTYHybridKeyEnvelopeSuite) {
+    const { kem } = await xWingSuite();
+    const pair = await kem.generateKeyPair();
+    const publicKey = new Uint8Array(
+      await kem.serializePublicKey(pair.publicKey),
+    );
+    return {
+      keyEnvelopeSuite,
+      keyId: await webTTYE2EKeyID(publicKey),
+      privateKey: new Uint8Array(
+        await kem.serializePrivateKey(pair.privateKey),
+      ),
+      publicKey,
+    };
+  }
   const algorithm =
     keyEnvelopeSuite === webTTYFIPSCompatibleKeyEnvelopeSuite
       ? { name: "ECDH", namedCurve: "P-256" }
@@ -290,7 +307,9 @@ function createPayloadCrypto(
     keyAgreement:
       options.keyEnvelopeSuite === webTTYFIPSCompatibleKeyEnvelopeSuite
         ? "ECDH P-256"
-        : "HPKE X25519",
+        : options.keyEnvelopeSuite === webTTYHybridKeyEnvelopeSuite
+          ? "HPKE X-Wing"
+          : "HPKE X25519",
     keyDerivation: "HKDF-SHA256",
     keyEncryption: "AES-256-GCM",
     keyEnvelopeSuite: options.keyEnvelopeSuite,
@@ -441,10 +460,13 @@ async function wrapPayloadKey(
     keyContext,
     suite,
   );
-  const sealed =
+  const seal =
     suite === webTTYFIPSCompatibleKeyEnvelopeSuite
-      ? await p256Seal(recipientPublicKey, info, aad, payloadKey)
-      : await hpkeSeal(recipientPublicKey, info, aad, payloadKey);
+      ? p256Seal
+      : suite === webTTYHybridKeyEnvelopeSuite
+        ? xWingSeal
+        : hpkeSeal;
+  const sealed = await seal(recipientPublicKey, info, aad, payloadKey);
   return {
     encapsulatedKey: sealed.encapsulatedKey,
     recipientKeyId,
@@ -480,28 +502,85 @@ async function unwrapPayloadKey(
     keyContext,
     suite,
   );
-  const payloadKey =
+  const open =
     suite === webTTYFIPSCompatibleKeyEnvelopeSuite
-      ? await p256Open(
-          identity,
-          envelope.encapsulatedKey,
-          info,
-          aad,
-          envelope.wrappedKey,
-        )
-      : await hpkeOpen(
-          identity,
-          envelope.encapsulatedKey,
-          info,
-          aad,
-          envelope.wrappedKey,
-        );
+      ? p256Open
+      : suite === webTTYHybridKeyEnvelopeSuite
+        ? xWingOpen
+        : hpkeOpen;
+  const payloadKey = await open(
+    identity,
+    envelope.encapsulatedKey,
+    info,
+    aad,
+    envelope.wrappedKey,
+  );
   if (payloadKey.byteLength !== payloadKeySize) {
     throw new Error(
       `E2E unwrapped payload key must be ${payloadKeySize} bytes`,
     );
   }
   return payloadKey;
+}
+
+async function xWingSuite() {
+  const { CipherSuite, HkdfSha256, Aes256Gcm } = await import("@hpke/core");
+  const { XWing } = await import("@hpke/hybridkem-x-wing");
+  const kem = new XWing();
+  return {
+    kem,
+    suite: new CipherSuite({
+      kem,
+      kdf: new HkdfSha256(),
+      aead: new Aes256Gcm(),
+    }),
+  };
+}
+
+async function xWingSeal(
+  publicKey: Uint8Array,
+  info: Uint8Array,
+  aad: Uint8Array,
+  plaintext: Uint8Array,
+) {
+  const { kem, suite } = await xWingSuite();
+  const recipientPublicKey = await kem.deserializePublicKey(publicKey);
+  const sender = await suite.createSenderContext({ recipientPublicKey, info });
+  return {
+    encapsulatedKey: new Uint8Array(sender.enc),
+    wrappedKey: new Uint8Array(await sender.seal(plaintext, aad)),
+  };
+}
+
+async function xWingOpen(
+  identity: WebTTYE2EIdentityBytes,
+  encapsulatedKey: Uint8Array,
+  info: Uint8Array,
+  aad: Uint8Array,
+  wrappedKey: Uint8Array,
+): Promise<Uint8Array> {
+  const { kem, suite } = await xWingSuite();
+  if (
+    encapsulatedKey.byteLength !== kem.encSize ||
+    wrappedKey.byteLength !== payloadKeySize + 16
+  ) {
+    throw new Error("Invalid WebTTY X-Wing envelope length");
+  }
+  const pair = await kem.generateKeyPairDerand(
+    new Uint8Array(identity.privateKey),
+  );
+  const publicKey = new Uint8Array(
+    await kem.serializePublicKey(pair.publicKey),
+  );
+  if (!bytesEqual(publicKey, identity.publicKey)) {
+    throw new Error("WebTTY X-Wing identity keys do not match");
+  }
+  const recipient = await suite.createRecipientContext({
+    recipientKey: pair.privateKey,
+    enc: encapsulatedKey,
+    info,
+  });
+  return new Uint8Array(await recipient.open(wrappedKey, aad));
 }
 
 async function hpkeSeal(
@@ -1041,6 +1120,8 @@ function inferRecipientSuite(
 function inferKeyEnvelopeSuite(
   publicKey: Uint8Array,
 ): WebTTYE2EKeyEnvelopeSuite {
+  if (publicKey.byteLength === xWingPublicKeySize)
+    return webTTYHybridKeyEnvelopeSuite;
   if (publicKey.byteLength === x25519PublicKeySize) {
     return nominalKeyEnvelopeSuite;
   }
@@ -1056,6 +1137,7 @@ function payloadSuiteForKeyEnvelopeSuite(
   suite: WebTTYE2EKeyEnvelopeSuite,
 ): WebTTYE2EPayloadCipherSuite {
   switch (suite) {
+    case webTTYHybridKeyEnvelopeSuite:
     case nominalKeyEnvelopeSuite:
       return nominalPayloadSuite;
     case webTTYFIPSCompatibleKeyEnvelopeSuite:
@@ -1067,6 +1149,8 @@ function payloadSuiteForKeyEnvelopeSuite(
 
 function publicKeySizeForSuite(suite: WebTTYKeyEnvelopeSuite): number {
   switch (suite) {
+    case webTTYHybridKeyEnvelopeSuite:
+      return xWingPublicKeySize;
     case nominalKeyEnvelopeSuite:
       return x25519PublicKeySize;
     case webTTYFIPSCompatibleKeyEnvelopeSuite:
@@ -1085,7 +1169,8 @@ function validateSuites(
 } {
   if (
     (payloadSuite === nominalPayloadSuite &&
-      keyEnvelopeSuite === nominalKeyEnvelopeSuite) ||
+      (keyEnvelopeSuite === nominalKeyEnvelopeSuite ||
+        keyEnvelopeSuite === webTTYHybridKeyEnvelopeSuite)) ||
     (payloadSuite === webTTYFIPSCompatiblePayloadSuite &&
       keyEnvelopeSuite === webTTYFIPSCompatibleKeyEnvelopeSuite)
   ) {
@@ -1158,6 +1243,7 @@ function keyEnvelopeSuiteCode(suite: WebTTYKeyEnvelopeSuite): number {
   if (suite === "hpke-x25519-hkdf-sha256-aes-256-gcm") return 1;
   if (suite === "hpke-x25519-hkdf-sha256-chacha20-poly1305") return 2;
   if (suite === "p256-hkdf-sha256-aes-256-gcm-random-nonce") return 3;
+  if (suite === webTTYHybridKeyEnvelopeSuite) return 4;
   return unsupportedKeyEnvelopeSuite(suite);
 }
 

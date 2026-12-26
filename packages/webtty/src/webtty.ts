@@ -1,5 +1,7 @@
 // See LICENSE file in the project root for license information.
 
+import { webTTYHybridKeyEnvelopeSuite } from "./hybrid-profile";
+import { xWingPublicKeySize } from "./hybrid-profile";
 import { hashWebTTYAttachGrant } from "./auth-proof";
 import { hashWebTTYClientCredential } from "./auth-proof";
 import { hashWebTTYConfig } from "./auth-proof";
@@ -219,6 +221,7 @@ export type WebTTYPayloadCipherSuite =
   "aes-256-gcm" | "chacha20-poly1305" | "aes-256-gcm-random-nonce";
 
 export type WebTTYKeyEnvelopeSuite =
+  | typeof webTTYHybridKeyEnvelopeSuite
   | "hpke-x25519-hkdf-sha256-aes-256-gcm"
   | "hpke-x25519-hkdf-sha256-chacha20-poly1305"
   | "p256-hkdf-sha256-aes-256-gcm-random-nonce";
@@ -227,6 +230,7 @@ export type WebTTYE2EPayloadCipherSuite =
   "aes-256-gcm" | "aes-256-gcm-random-nonce";
 
 export type WebTTYE2EKeyEnvelopeSuite =
+  | typeof webTTYHybridKeyEnvelopeSuite
   | "hpke-x25519-hkdf-sha256-aes-256-gcm"
   | "p256-hkdf-sha256-aes-256-gcm-random-nonce";
 
@@ -283,7 +287,7 @@ export interface WebTTYPayloadCryptoInfo {
   /**
    * Key encapsulation mechanism used to grant access to the payload key.
    */
-  keyAgreement: "HPKE X25519" | "ECDH P-256";
+  keyAgreement: "HPKE X-Wing" | "HPKE X25519" | "ECDH P-256";
 
   /**
    * Key derivation function used by HPKE.
@@ -519,6 +523,9 @@ function keyEnvelopeSuiteToProto(
   suite: WebTTYKeyEnvelopeSuite | undefined,
 ): WebTTYProto.rstream.webtty.protobuf.KeyEnvelopeSuite {
   switch (suite) {
+    case webTTYHybridKeyEnvelopeSuite:
+      return WebTTYProto.rstream.webtty.protobuf.KeyEnvelopeSuite
+        .KEY_ENVELOPE_SUITE_HPKE_XWING_HKDF_SHA256_AES_256_GCM;
     case "hpke-x25519-hkdf-sha256-aes-256-gcm":
       return WebTTYProto.rstream.webtty.protobuf.KeyEnvelopeSuite
         .KEY_ENVELOPE_SUITE_HPKE_X25519_HKDF_SHA256_AES_256_GCM;
@@ -539,6 +546,9 @@ function keyEnvelopeSuiteFromProto(
     WebTTYProto.rstream.webtty.protobuf.KeyEnvelopeSuite | null | undefined,
 ): WebTTYKeyEnvelopeSuite | undefined {
   switch (suite) {
+    case WebTTYProto.rstream.webtty.protobuf.KeyEnvelopeSuite
+      .KEY_ENVELOPE_SUITE_HPKE_XWING_HKDF_SHA256_AES_256_GCM:
+      return webTTYHybridKeyEnvelopeSuite;
     case WebTTYProto.rstream.webtty.protobuf.KeyEnvelopeSuite
       .KEY_ENVELOPE_SUITE_HPKE_X25519_HKDF_SHA256_AES_256_GCM:
       return "hpke-x25519-hkdf-sha256-aes-256-gcm";
@@ -565,6 +575,7 @@ function payloadSuiteForKeyEnvelopeSuite(
   suite: WebTTYKeyEnvelopeSuite,
 ): WebTTYE2EPayloadCipherSuite {
   switch (suite) {
+    case webTTYHybridKeyEnvelopeSuite:
     case defaultE2EKeyEnvelopeSuite:
       return defaultE2EPayloadSuite;
     case fipsCompatibleE2EKeyEnvelopeSuite:
@@ -578,6 +589,7 @@ function asE2EKeyEnvelopeSuite(
   suite: WebTTYKeyEnvelopeSuite,
 ): WebTTYE2EKeyEnvelopeSuite {
   if (
+    suite === webTTYHybridKeyEnvelopeSuite ||
     suite === defaultE2EKeyEnvelopeSuite ||
     suite === fipsCompatibleE2EKeyEnvelopeSuite
   ) {
@@ -589,6 +601,8 @@ function asE2EKeyEnvelopeSuite(
 function inferE2EKeyEnvelopeSuite(
   publicKey: Uint8Array | null | undefined,
 ): WebTTYE2EKeyEnvelopeSuite | undefined {
+  if (publicKey?.byteLength === xWingPublicKeySize)
+    return webTTYHybridKeyEnvelopeSuite;
   if (publicKey?.byteLength === 32) return defaultE2EKeyEnvelopeSuite;
   if (publicKey?.byteLength === 65 && publicKey[0] === 4) {
     return fipsCompatibleE2EKeyEnvelopeSuite;
@@ -609,7 +623,7 @@ function proofSuitesFromGrant(
     grant?.keyEnvelopeSuite,
   );
   const payloadSuite = payloadCipherSuiteFromProto(grant?.payloadSuite);
-  if (rawKeyEnvelopeSuite === undefined && payloadSuite === undefined) {
+  if (grant == null) {
     return {
       keyEnvelopeSuite: defaultE2EKeyEnvelopeSuite,
       payloadSuite: defaultE2EPayloadSuite,
@@ -1735,34 +1749,32 @@ export class WebTTY {
       expected.keyEnvelopeSuite ??
       inferE2EKeyEnvelopeSuite(expected.encryptionPublicKey) ??
       defaultE2EKeyEnvelopeSuite;
-    const advertisedKeyEnvelopeSuites = (serverHello.keyEnvelopeSuites ?? [])
-      .map(keyEnvelopeSuiteFromProto)
-      .filter((value): value is WebTTYKeyEnvelopeSuite => value !== undefined);
-    const advertisedPayloadSuites = (serverHello.payloadSuites ?? [])
-      .map(payloadCipherSuiteFromProto)
-      .filter(
-        (value): value is WebTTYPayloadCipherSuite => value !== undefined,
-      );
+    const payloadSuite = payloadSuiteForKeyEnvelopeSuite(
+      expectedKeyEnvelopeSuite,
+    );
+    const signatureSuite = signatureSuiteFromProto(proof.signatureSuite);
     if (
-      !advertisedKeyEnvelopeSuites.includes(expectedKeyEnvelopeSuite) ||
-      !advertisedPayloadSuites.includes(
-        payloadSuiteForKeyEnvelopeSuite(expectedKeyEnvelopeSuite),
-      )
+      serverHello.keyEnvelopeSuites?.length !== 1 ||
+      serverHello.payloadSuites?.length !== 1 ||
+      serverHello.signatureSuites?.length !== 1 ||
+      keyEnvelopeSuiteFromProto(actual.keyEnvelopeSuite) !==
+        expectedKeyEnvelopeSuite ||
+      keyEnvelopeSuiteFromProto(serverHello.keyEnvelopeSuites[0]) !==
+        expectedKeyEnvelopeSuite ||
+      payloadCipherSuiteFromProto(serverHello.payloadSuites[0]) !==
+        payloadSuite ||
+      signatureSuite === undefined ||
+      signatureSuiteFromProto(serverHello.signatureSuites[0]) !==
+        signatureSuite ||
+      signatureSuiteFromProto(actual.signatureSuite) !== signatureSuite ||
+      !bytesEqual(proof.signingKeyId, expected.signingKeyId)
     ) {
       return false;
     }
     const transcript = {
       authRequirement: authRequirementFromProto(serverHello.authRequirement),
-      keyEnvelopeSuites: (serverHello.keyEnvelopeSuites ?? [])
-        .map(keyEnvelopeSuiteFromProto)
-        .filter(
-          (value): value is WebTTYKeyEnvelopeSuite => value !== undefined,
-        ),
-      payloadSuites: (serverHello.payloadSuites ?? [])
-        .map(payloadCipherSuiteFromProto)
-        .filter(
-          (value): value is WebTTYPayloadCipherSuite => value !== undefined,
-        ),
+      keyEnvelopeSuites: [expectedKeyEnvelopeSuite],
+      payloadSuites: [payloadSuite],
       projectId: optionalString(serverHello.projectId),
       protocolVersion: "webtty-1" as const,
       serverEncryptionKeyId: optionalBytes(actual.encryptionKeyId),
@@ -1770,9 +1782,7 @@ export class WebTTY {
       serverNonce: optionalBytes(serverHello.sessionNonce),
       serverSigningKeyId: optionalBytes(actual.signingKeyId),
       sessionId: optionalString(serverHello.sessionId),
-      signatureSuites: (serverHello.signatureSuites ?? [])
-        .map(signatureSuiteFromProto)
-        .filter((value): value is "ecdsa-p256-sha256" => value !== undefined),
+      signatureSuites: [signatureSuite],
       transport: this.clientConfig.transport,
       workspaceId: optionalString(serverHello.workspaceId),
     };
@@ -1823,6 +1833,12 @@ export class WebTTY {
     const clientPrincipalId = trimOptional(this.clientConfig.clientPrincipalId);
     const clientCredential = this.clientConfig.clientCredential;
     const proofSuites = proofSuitesFromGrant(open.sessionKeyGrant);
+    if (
+      proofSuites.keyEnvelopeSuite !==
+      keyEnvelopeSuiteFromProto(serverIdentity.keyEnvelopeSuite)
+    ) {
+      throw new Error("WebTTY grant and endpoint key envelope suites differ.");
+    }
     const transcript = {
       authRequirement: "client-proof" as const,
       clientCredentialHash: await hashWebTTYClientCredential(clientCredential),

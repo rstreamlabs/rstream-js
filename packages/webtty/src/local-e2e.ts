@@ -1,5 +1,6 @@
 // See LICENSE file in the project root for license information.
 
+import { xWingPublicKeySize } from "./hybrid-profile";
 import { createWebTTYE2EClientPayloadCrypto } from "./e2e-crypto";
 import { decodeWebTTYE2EKeyMaterial } from "./e2e-crypto";
 import { webTTYE2EKeyID } from "./e2e-crypto";
@@ -7,6 +8,8 @@ import type { WebTTYE2EPayloadCrypto } from "./e2e-crypto";
 import type { WebTTYE2ERecipient } from "./e2e-crypto";
 
 const localKeyFileVersion = 1;
+const mixedKeyFileCryptoSuite = "webtty-e2e-mixed-v1";
+const hybridKeyFileCryptoSuite = "webtty-e2e-xwing-hpke-aes-256-gcm-v1";
 const localKeyFileCryptoSuite = "webtty-e2e-x25519-hpke-aes-256-gcm-v1";
 const localKeyFileFIPSCompatibleCryptoSuite =
   "webtty-e2e-p256-hkdf-sha256-aes-256-gcm-random-nonce-v1";
@@ -236,6 +239,8 @@ function decodeWebTTYKnownServerKeysFile(
   }
   const cryptoSuite = parsed.crypto_suite;
   if (
+    cryptoSuite !== mixedKeyFileCryptoSuite &&
+    cryptoSuite !== hybridKeyFileCryptoSuite &&
     cryptoSuite !== localKeyFileCryptoSuite &&
     cryptoSuite !== localKeyFileFIPSCompatibleCryptoSuite
   ) {
@@ -249,9 +254,21 @@ function decodeWebTTYKnownServerKeysFile(
   }
   return {
     crypto_suite: cryptoSuite,
-    known_servers: entries.map((entry, index) =>
-      decodeKnownServerKeyEntry(entry, `known WebTTY server key ${index}`),
-    ),
+    known_servers: entries.map((entry, index) => {
+      const label = `known WebTTY server key ${index}`;
+      const server = decodeKnownServerKeyEntry(entry, label);
+      const key = decodeEncryptionPublicKey(server.public_key, label);
+      if (
+        (cryptoSuite === hybridKeyFileCryptoSuite &&
+          key.length !== xWingPublicKeySize) ||
+        (cryptoSuite === localKeyFileCryptoSuite &&
+          key.length !== x25519PublicKeySize) ||
+        (cryptoSuite === localKeyFileFIPSCompatibleCryptoSuite &&
+          key.length !== p256PublicKeySize)
+      )
+        throw new Error(`${label} does not match the file crypto suite`);
+      return server;
+    }),
     version,
   };
 }
@@ -376,12 +393,13 @@ function decodeFixedKeyMaterial(
 
 function decodeEncryptionPublicKey(value: string, label: string): Uint8Array {
   const decoded = decodeWebTTYE2EKeyMaterial(value.trim());
+  if (decoded.byteLength === xWingPublicKeySize) return decoded;
   if (decoded.byteLength === x25519PublicKeySize) return decoded;
   if (decoded.byteLength === p256PublicKeySize && decoded[0] === 4) {
     return decoded;
   }
   throw new Error(
-    `${label} must decode to a ${x25519PublicKeySize}-byte X25519 key or an uncompressed ${p256PublicKeySize}-byte P-256 point`,
+    `${label} must decode to a ${x25519PublicKeySize}-byte X25519 key, a 1216-byte X-Wing key or an uncompressed ${p256PublicKeySize}-byte P-256 point`,
   );
 }
 

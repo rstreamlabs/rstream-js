@@ -187,11 +187,46 @@ contract are:
 | Field              | Protocol identifiers                                                                                                            |
 | ------------------ | ------------------------------------------------------------------------------------------------------------------------------- |
 | `payloadSuite`     | `aes-256-gcm`, `aes-256-gcm-random-nonce`, `chacha20-poly1305`                                                                  |
-| `keyEnvelopeSuite` | `hpke-x25519-hkdf-sha256-aes-256-gcm`, `p256-hkdf-sha256-aes-256-gcm-random-nonce`, `hpke-x25519-hkdf-sha256-chacha20-poly1305` |
+| `keyEnvelopeSuite` | `hpke-x25519-hkdf-sha256-aes-256-gcm`, `hpke-xwing-hkdf-sha256-aes-256-gcm`, `p256-hkdf-sha256-aes-256-gcm-random-nonce`, `hpke-x25519-hkdf-sha256-chacha20-poly1305` |
 
-The helpers support two complete E2E profiles. Existing applications keep using
-the default HPKE/X25519/HKDF-SHA256/AES-256-GCM profile. Applications that use
-E2E with a FIPS build of the Go client or engine must select the
+### Hybrid session keys
+
+For explicit endpoint trust, provision a server identity with
+`rstream webtty identity create --name shell-hybrid --crypto-profile hybrid`.
+Verify the public endpoint value through the same trusted channel used for
+the default profile. Pass its encryption key to the payload helper and the
+complete identity to the client's `expectedServerIdentity` option.
+
+```ts
+import { createWebTTYE2EClientPayloadCrypto } from "@rstreamlabs/webtty";
+import { webTTYHybridKeyEnvelopeSuite } from "@rstreamlabs/webtty";
+import type { WebTTYExpectedServerIdentity } from "@rstreamlabs/webtty";
+
+function hybridPayload(server: WebTTYExpectedServerIdentity) {
+  return createWebTTYE2EClientPayloadCrypto({
+    keyEnvelopeSuite: webTTYHybridKeyEnvelopeSuite,
+    recipients: [{
+      keyId: server.encryptionKeyId,
+      publicKey: server.encryptionPublicKey,
+    }],
+  });
+}
+```
+
+X-Wing combines ML-KEM-768 and X25519 for HPKE key wrapping. The 1216-byte
+public key and the 1120-byte encapsulation belong to the same suite. The
+session still uses AES-256-GCM for terminal data and ECDSA P-256 for endpoint
+proofs. All recipients of one session key must use the same envelope suite.
+The client rejects a different advertised suite or a mixed recipient list.
+
+Use `generateWebTTYE2EIdentity(webTTYHybridKeyEnvelopeSuite)` for a new
+encryption recipient. Store the suite with the private seed and retain the
+original recipient identity for replay. Calling the helper without a suite
+continues to create an X25519 identity.
+
+### FIPS-compatible session keys
+
+Applications that use E2E with a FIPS build of the Go client or engine must select the
 P-256/HKDF-SHA256/AES-256-GCM random-nonce profile and use WebTransport.
 Pass the authorized HTTPS terminal URL, the provisioned server public
 endpoint identity, and the client's locally held signing identity.
