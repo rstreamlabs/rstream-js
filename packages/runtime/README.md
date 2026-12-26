@@ -137,24 +137,3 @@ use an explicit Engine address for certificate-only devices.
 See the [runtime test guide](https://github.com/rstreamlabs/rstream-js/blob/main/packages/runtime/test/README.md) for local fixtures and
 opt-in Engine checks. Follow [Contributing](https://github.com/rstreamlabs/rstream-js/blob/main/CONTRIBUTING.md) to
 build and test the workspace.
-
-### Share a preview with a guest
-
-Use a connected control channel on a project that allows guest access.
-Check `ctrl.serverDetails()?.guestMethods` for the supported methods.
-The runtime rejects an unavailable method before sending the open request.
-
-```ts
-const preview = await ctrl.createTunnel({
-  protocol: "http",
-  publish: true,
-  auth: { guest: { emails: ["camille@example.org"] } },
-});
-```
-
-Serve the application on this tunnel and share its forwarding address.
-The browser prompts for a code. The session covers the whole application.
-Replace `emails` with `emailDomains`, `googleWorkspace`, `githubOrg`,
-`microsoftTenant` or `password` to choose another audience. Only addresses
-and mail domains combine. Load secrets privately. A UTC `until` deadline
-limits guest access. Call `await preview.close()` to end the publication.

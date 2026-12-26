@@ -214,7 +214,7 @@ class RuntimeProtocolHarness {
           ok: {
             clientId: "client-1",
             liveness: this.options.liveness,
-            serverDetails: { agent: { value: "runtime-test-engine" }, guestMethods:this.options.guestMethods },
+            serverDetails: { agent: { value: "runtime-test-engine" }, guestMethods: this.options.guestMethods },
           },
         },
       });
@@ -317,7 +317,9 @@ class RuntimeProtocolHarness {
         requestId: request.requestId,
         tunnelProperties: {
           ...props,
-          ...(request.guest && !this.options.dropGuestMethod?{guestAuth:{value:"email"}}:{}),
+          ...(request.guest && !this.options.dropGuestMethod
+            ? { guestAuth: { value: this.options.confirmedGuestMethod ?? "email" } }
+            : {}),
           hostname: props.hostname ?? { value: "app.t.example.test" },
           id: { value: "tun-1" },
           port: props.port ?? { value: 443 },
@@ -1318,25 +1320,90 @@ test("CORS policy survives control-channel creation and rejects incompatible opt
   assert.equal(engine.openTunnelMessages.length, 1);
 });
 
-test("guest policy is private to creation and capability checked before opening",async(t)=>{
- const engine=await new RuntimeProtocolHarness({guestMethods:["email"]}).start();
- t.after(()=>engine.close());
- const ctrl=await new Client({engine:engine.engine,tls:{rejectUnauthorized:false},token:"token-1"}).connect();
- t.after(()=>ctrl.close());
- const guest={emails:["a@example.org"]};
- const tunnel=await ctrl.createTunnel({protocol:"http",auth:{guest}});
- assert.deepEqual(engine.openTunnelMessages[0].guest.emails,guest.emails);
- assert.equal(tunnel.properties().guestAuth,"email");
- assert.ok(!JSON.stringify(tunnel.properties()).includes("a@example"));
- for (const bad of [{publish:false},{mtlsAuth:true},{auth:{guest,rstream:true}},{auth:{guest:{githubOrg:"team"}}},{auth:{guest:{...guest,password:"secret"}}},{guestAuth:"email"}]){
- await assert.rejects(ctrl.createTunnel({protocol:"http",auth:{guest},...bad}));
- }
- assert.equal(engine.openTunnelMessages.length,1);
+test("guest policy is private to creation and capability checked before opening", async (t) => {
+  const engine = await new RuntimeProtocolHarness({
+    guestMethods: ["email"],
+  }).start();
+  t.after(() => engine.close());
+  const ctrl = await new Client({
+    engine: engine.engine,
+    tls: { rejectUnauthorized: false },
+    token: "token-1",
+  }).connect();
+  t.after(() => ctrl.close());
+  const guest = { emails: ["a@example.org"] };
+  const tunnel = await ctrl.createTunnel({ protocol: "http", auth: { guest } });
+  assert.deepEqual(engine.openTunnelMessages[0].guest.emails, guest.emails);
+  assert.equal(tunnel.properties().guestAuth, "email");
+  assert.ok(!JSON.stringify(tunnel.properties()).includes("a@example"));
+  for (const bad of [
+    { publish: false },
+    { mtlsAuth: true },
+    { auth: { guest, rstream: true } },
+    { auth: { guest: { githubOrg: "team" } } },
+    { auth: { guest: { ...guest, password: "secret" } } },
+    { guestAuth: "email" },
+  ]) {
+    await assert.rejects(
+      ctrl.createTunnel({ protocol: "http", auth: { guest }, ...bad }),
+    );
+  }
+  assert.equal(engine.openTunnelMessages.length, 1);
 });
 
-test("guest creation requires confirmation before forwarding",async(t)=>{
- const engine=await new RuntimeProtocolHarness({guestMethods:["email"],dropGuestMethod:true}).start();
- t.after(()=>engine.close());
- const ctrl=await new Client({engine:engine.engine,tls:{rejectUnauthorized:false},token:"token-1"}).connect();
- await assert.rejects(ctrl.createTunnel({protocol:"http",auth:{guest:{emails:["a@example.org"]}}}),{code:"ERR_RSTREAM_PROTOCOL"});
+test("guest creation requires confirmation before forwarding", async (t) => {
+  const engine = await new RuntimeProtocolHarness({
+    guestMethods: ["email"],
+    dropGuestMethod: true,
+  }).start();
+  t.after(() => engine.close());
+  const ctrl = await new Client({
+    engine: engine.engine,
+    tls: { rejectUnauthorized: false },
+    token: "token-1",
+  }).connect();
+  await assert.rejects(
+    ctrl.createTunnel({
+      protocol: "http",
+      auth: { guest: { emails: ["a@example.org"] } },
+    }),
+    { code: "ERR_RSTREAM_PROTOCOL" },
+  );
 });
+
+for (const [method, key, value] of [
+  ["google_workspace", "googleWorkspace", "example.org"],
+  ["github_org", "githubOrg", "atelier"],
+  [
+    "microsoft_tenant",
+    "microsoftTenant",
+    "11111111-2222-4333-8444-555555555555",
+  ],
+  ["password", "password", "only-for-local-testing"],
+]) {
+  test(`guest ${method} carries private inputs only on open`, async (t) => {
+    const engine = await new RuntimeProtocolHarness({
+      guestMethods: [method],
+      confirmedGuestMethod: method,
+    }).start();
+    t.after(() => engine.close());
+    const ctrl = await new Client({
+      engine: engine.engine,
+      tls: { rejectUnauthorized: false },
+      token: "token-1",
+    }).connect();
+    t.after(() => ctrl.close());
+    const until = new Date(Date.now() + 3600000).toISOString();
+    const tunnel = await ctrl.createTunnel({
+      protocol: "http",
+      publish: true,
+      auth: { guest: { [key]: value, until } },
+    });
+    const message = engine.openTunnelMessages[0];
+    assert.equal(message.guest[key], value);
+    assert.equal(message.guest.until, until);
+    assert.equal(tunnel.properties().guestAuth, method);
+    assert.ok(!JSON.stringify(message.tunnelProperties).includes(value));
+    assert.ok(!JSON.stringify(tunnel.properties()).includes(value));
+  });
+}

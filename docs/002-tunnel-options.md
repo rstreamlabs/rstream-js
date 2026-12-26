@@ -29,6 +29,32 @@ specified for supported private inspection; omit it for an opaque byte stream.
 creation inputs. Inspect [the exported types](../packages/runtime/src/types.ts)
 for the exact distinction from `TunnelProperties`.
 
+## Guest access
+
+Use `auth.guest` on a published HTTP tunnel. Choose one method from
+`control.serverDetails()?.guestMethods` when you connect. A compatible
+runtime rejects an unavailable method before it sends the open request.
+See the [HTTP example](runtime/000-http-and-websocket.md#share-the-http-example-with-a-guest)
+for the browser flow.
+
+| Advertised method | Creation option |
+| --- | --- |
+| `email` | `emails` and `emailDomains` are lists. A match in either list is sufficient. |
+| `google_workspace` | `googleWorkspace` is the managed domain. |
+| `github_org` | `githubOrg` is the organization login. |
+| `microsoft_tenant` | `microsoftTenant` is the Entra tenant ID. |
+| `password` | `password` is a shared secret. Read it from a secret store and never log the options. |
+
+An optional `until` sets an absolute RFC 3339 deadline. The returned
+`guestAuth` identifies the method. Keep the original creation options
+private and check capabilities again on a new connection. A snapshot
+cannot recreate the guest audience.
+
+A challenge can precede guest sign-in. Adding token authentication opens
+an independent route for authorized clients. A rejected token ends that
+request. Guest access cannot be combined with rstream Auth, mTLS or TLS
+passthrough.
+
 ## Stream ownership
 
 | Operation / option                                  | Use it for                                                                                                                                            |
