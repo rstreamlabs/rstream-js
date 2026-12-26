@@ -1,0 +1,507 @@
+// See LICENSE file in the project root for license information.
+
+import type { WebTTYSigningIdentity } from "./auth-proof";
+import type { WebTTYE2EIdentity } from "./e2e-crypto";
+import { webTTYFIPSCompatibleKeyEnvelopeSuite } from "./e2e-crypto";
+import { webTTYHybridKeyEnvelopeSuite } from "./hybrid-profile";
+import { signWebTTYProofTranscript } from "./proof-codec";
+import { webTTYSigningKeyID } from "./auth-proof";
+import { createWebTTYE2EClientPayloadCrypto } from "./e2e-crypto";
+import { createWebTTYE2EServerPayloadCrypto } from "./e2e-crypto";
+import { decodeWebTTYE2EKeyMaterial } from "./e2e-crypto";
+import { encodeWebTTYE2EKeyMaterial } from "./e2e-crypto";
+import { webTTYE2EKeyID } from "./e2e-crypto";
+import { xWingPublicKeySize } from "./hybrid-profile";
+import { be32 } from "./proof-codec";
+import { concat } from "./proof-codec";
+import { lengthPrefixed } from "./proof-codec";
+import { sha256 } from "./proof-codec";
+import { utf8 } from "./proof-codec";
+import { verifyWebTTYProofTranscript } from "./proof-codec";
+
+export type WebTTYIdentityUsage =
+  "webtty" | "workspace-device" | "workspace-service" | "workspace";
+
+export interface WebTTYGenerationKey {
+  readonly algorithm: number;
+  readonly id: string;
+  readonly public: string;
+}
+
+export interface WebTTYKeyGeneration {
+  readonly generation: number;
+  readonly not_before: number;
+  readonly not_after: number;
+  readonly revoked: boolean;
+  readonly encryption: readonly WebTTYGenerationKey[];
+  readonly signing: readonly WebTTYGenerationKey[];
+  readonly proof?: string;
+  readonly authorization?: string;
+}
+
+export interface WebTTYPublicKeyring {
+  readonly id: string;
+  readonly usage: WebTTYIdentityUsage;
+  readonly fingerprint: string;
+  readonly history: readonly WebTTYKeyGeneration[];
+}
+
+const decode = decodeWebTTYE2EKeyMaterial;
+const encode = encodeWebTTYE2EKeyMaterial;
+
+function invalid(): never {
+  throw new Error("invalid WebTTY public keyring");
+}
+
+function record(
+  value: unknown,
+  fields: string[],
+): value is Record<string, unknown> {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    !Array.isArray(value) &&
+    Object.keys(value).every((key) => fields.includes(key))
+  );
+}
+
+function integer(value: unknown, max = 253402300799): value is number {
+  return (
+    typeof value === "number" &&
+    Number.isSafeInteger(value) &&
+    value >= 0 &&
+    value <= max
+  );
+}
+
+function material(value: unknown): value is string {
+  return (
+    typeof value === "string" &&
+    value.length > 0 &&
+    encode(decode(value)) === value
+  );
+}
+
+function keyList(keys: unknown): keys is WebTTYGenerationKey[] {
+  return (
+    Array.isArray(keys) &&
+    keys.length <= 3 &&
+    keys.every(
+      (key: unknown) =>
+        record(key, ["algorithm", "id", "public"]) &&
+        integer(key.algorithm, 0xffffffff) &&
+        material(key.id) &&
+        material(key.public),
+    )
+  );
+}
+
+function generation(value: unknown): value is WebTTYKeyGeneration {
+  return (
+    record(value, [
+      "generation",
+      "not_before",
+      "not_after",
+      "revoked",
+      "encryption",
+      "signing",
+      "proof",
+      "authorization",
+    ]) &&
+    integer(value.generation, 128) &&
+    integer(value.not_before) &&
+    value.not_before > 0 &&
+    integer(value.not_after) &&
+    typeof value.revoked === "boolean" &&
+    keyList(value.encryption) &&
+    keyList(value.signing) &&
+    (value.proof === undefined || material(value.proof)) &&
+    (value.authorization === undefined || material(value.authorization))
+  );
+}
+
+function be64(value: number) {
+  const out = new Uint8Array(8);
+  new DataView(out.buffer).setBigUint64(0, BigInt(value), false);
+  return out;
+}
+
+function keyBytes(keys: readonly WebTTYGenerationKey[]) {
+  return concat(
+    be32(keys.length),
+    ...keys.map((k) =>
+      concat(
+        be32(k.algorithm),
+        lengthPrefixed(decode(k.id)),
+        lengthPrefixed(decode(k.public)),
+      ),
+    ),
+  );
+}
+
+function generationDigest(
+  usage: WebTTYIdentityUsage,
+  id: string,
+  previous: Uint8Array | undefined,
+  g: WebTTYKeyGeneration,
+) {
+  return sha256(
+    concat(
+      lengthPrefixed(utf8("rstream-identity-generation-v2")),
+      lengthPrefixed(utf8(usage)),
+      lengthPrefixed(decode(id)),
+      lengthPrefixed(previous),
+      be32(g.generation),
+      be64(g.not_before),
+      be64(g.not_after),
+      new Uint8Array([Number(g.revoked)]),
+      keyBytes(g.encryption),
+      keyBytes(g.signing),
+    ),
+  );
+}
+
+function generationTranscript(
+  purpose: "possession" | "transition",
+  digest: Uint8Array,
+) {
+  return concat(
+    lengthPrefixed(utf8("rstream-identity-" + purpose + "-v2")),
+    lengthPrefixed(digest),
+  );
+}
+
+async function verifyKeys(g: WebTTYKeyGeneration, seen: Set<string>) {
+  const signer = g.signing[0];
+  if (
+    !signer ||
+    g.signing.length !== 1 ||
+    signer.algorithm !== 1 ||
+    signer.id !== encode(await webTTYSigningKeyID(decode(signer.public))) ||
+    g.encryption.length === 0 ||
+    new Set(g.encryption.map((k) => k.algorithm)).size !== g.encryption.length
+  )
+    invalid();
+  for (const key of g.encryption) {
+    const bytes = decode(key.public);
+    const length =
+      key.algorithm === 4
+        ? xWingPublicKeySize
+        : key.algorithm === 1
+          ? 32
+          : key.algorithm === 3
+            ? 65
+            : 0;
+    if (
+      !length ||
+      bytes.length !== length ||
+      key.id !== encode(await webTTYE2EKeyID(bytes))
+    )
+      invalid();
+    if (key.algorithm === 4) {
+      const { XWing } = await import("@hpke/hybridkem-x-wing");
+      await new XWing().deserializePublicKey(bytes);
+    }
+    if (key.algorithm === 3) {
+      await globalThis.crypto.subtle.importKey(
+        "raw",
+        new Uint8Array(bytes),
+        { name: "ECDH", namedCurve: "P-256" },
+        false,
+        [],
+      );
+    }
+  }
+  for (const key of [...g.signing, ...g.encryption]) {
+    if (seen.has(key.id)) invalid();
+    seen.add(key.id);
+  }
+  return decode(signer.public);
+}
+
+async function verifyRevision(
+  g: WebTTYKeyGeneration,
+  previous: WebTTYKeyGeneration | undefined,
+  digest: Uint8Array,
+  seen: Set<string>,
+) {
+  if (previous) {
+    const signer = previous.signing[0];
+    if (
+      previous.revoked ||
+      !signer ||
+      !g.authorization ||
+      g.not_before < previous.not_before ||
+      g.not_before >= previous.not_after ||
+      !(await verifyWebTTYProofTranscript(
+        decode(signer.public),
+        generationTranscript("transition", digest),
+        decode(g.authorization),
+      ))
+    )
+      invalid();
+  } else if (g.revoked || g.authorization !== undefined) invalid();
+  if (g.revoked) {
+    if (
+      g.not_after !== 0 ||
+      g.encryption.length ||
+      g.signing.length ||
+      g.proof !== undefined
+    )
+      invalid();
+    return;
+  }
+  if (g.not_after <= g.not_before || !g.proof) invalid();
+  const signer = await verifyKeys(g, seen);
+  if (
+    !(await verifyWebTTYProofTranscript(
+      signer,
+      generationTranscript("possession", digest),
+      decode(g.proof),
+    ))
+  )
+    invalid();
+}
+
+function freezeGeneration(g: WebTTYKeyGeneration) {
+  g.encryption.forEach(Object.freeze);
+  g.signing.forEach(Object.freeze);
+  Object.freeze(g.encryption);
+  Object.freeze(g.signing);
+  return Object.freeze(g);
+}
+
+async function verifyHistory(value: unknown, previous?: WebTTYPublicKeyring) {
+  if (
+    !record(value, ["version", "id", "usage", "history"]) ||
+    value.version !== 2 ||
+    !material(value.id) ||
+    !Array.isArray(value.history) ||
+    !value.history.length ||
+    value.history.length > 128 ||
+    !value.history.every(generation)
+  )
+    invalid();
+  const { usage, id } = value;
+  if (
+    usage !== "webtty" &&
+    usage !== "workspace-device" &&
+    usage !== "workspace-service" &&
+    usage !== "workspace"
+  )
+    invalid();
+  const history = Object.freeze(value.history.map(freezeGeneration));
+  if (
+    history[0]?.signing[0]?.id !== id ||
+    (previous &&
+      (previous.id !== id ||
+        previous.usage !== usage ||
+        previous.history.length === 0 ||
+        previous.history.length >= history.length))
+  )
+    invalid();
+  const seen = new Set<string>();
+  const fingerprints: Uint8Array[] = [];
+  for (const [index, g] of history.entries()) {
+    if (g.generation !== index + 1) invalid();
+    const digest = await generationDigest(
+      usage,
+      id,
+      fingerprints[index - 1],
+      g,
+    );
+    await verifyRevision(g, history[index - 1], digest, seen);
+    if (
+      previous &&
+      index + 1 === previous.history.length &&
+      encode(digest) !== previous.fingerprint
+    )
+      invalid();
+    fingerprints.push(digest);
+  }
+  const last = fingerprints.at(-1);
+  if (!last) invalid();
+  return Object.freeze({ id, usage, history, fingerprint: encode(last) });
+}
+
+function parseDocument(data: string): unknown {
+  if (!data.length || data.length > 4 * 1024 * 1024) invalid();
+  const value: unknown = JSON.parse(data);
+  if (JSON.stringify(value) !== data.replace(/[ \n\t\r]/g, "")) invalid();
+  return value;
+}
+
+export async function parseWebTTYPublicKeyring(
+  data: string,
+): Promise<WebTTYPublicKeyring> {
+  return verifyHistory(parseDocument(data));
+}
+
+export function activeWebTTYKeyGeneration(
+  ring: WebTTYPublicKeyring,
+  now = new Date(),
+): WebTTYKeyGeneration {
+  const g = ring.history.at(-1);
+  const seconds = Math.floor(now.getTime() / 1000);
+  if (
+    !g ||
+    g.revoked ||
+    !Number.isSafeInteger(seconds) ||
+    seconds < g.not_before ||
+    seconds >= g.not_after
+  ) {
+    throw new Error("no active WebTTY key generation");
+  }
+  return g;
+}
+
+export async function acceptWebTTYKeyringUpdate(
+  previous: WebTTYPublicKeyring,
+  data: string,
+  now = new Date(),
+): Promise<WebTTYPublicKeyring> {
+  const next = await verifyHistory(parseDocument(data), previous);
+  const last = next.history.at(-1);
+  if (
+    !last ||
+    !Number.isFinite(now.getTime()) ||
+    last.not_before > now.getTime() / 1000
+  )
+    invalid();
+  if (!last.revoked) activeWebTTYKeyGeneration(next, now);
+  return next;
+}
+
+export interface WebTTYKeyringRevision {
+  encryption: readonly WebTTYE2EIdentity[];
+  signing: WebTTYSigningIdentity;
+  validFrom: Date;
+  validUntil: Date;
+}
+
+export interface WebTTYKeyringAuthorization {
+  keyring: WebTTYPublicKeyring;
+  privateKey: CryptoKey | Uint8Array;
+}
+
+function encryptionAlgorithm(key: WebTTYE2EIdentity) {
+  switch (key.keyEnvelopeSuite) {
+    case webTTYHybridKeyEnvelopeSuite:
+      return 4;
+    case webTTYFIPSCompatibleKeyEnvelopeSuite:
+      return 3;
+    case "hpke-x25519-hkdf-sha256-aes-256-gcm":
+      return 1;
+    default:
+      return invalid();
+  }
+}
+
+async function generationProof(
+  key: CryptoKey | Uint8Array,
+  purpose: "possession" | "transition",
+  digest: Uint8Array,
+) {
+  const transcript = generationTranscript(purpose, digest);
+  const proof = await signWebTTYProofTranscript(
+    key,
+    transcript,
+    await sha256(transcript),
+  );
+  return encode(proof.signature);
+}
+
+async function issueGeneration(
+  usage: WebTTYIdentityUsage,
+  at: Date,
+  revision?: WebTTYKeyringRevision,
+  authority?: WebTTYKeyringAuthorization,
+) {
+  const previous = authority?.keyring;
+  if (previous) activeWebTTYKeyGeneration(previous, at);
+  const id =
+    previous?.id ?? (revision ? encode(revision.signing.keyId) : invalid());
+  const g: WebTTYKeyGeneration = {
+    generation: (previous?.history.length ?? 0) + 1,
+    not_before: Math.floor(at.getTime() / 1000),
+    not_after: revision ? Math.floor(revision.validUntil.getTime() / 1000) : 0,
+    revoked: !revision,
+    encryption: revision
+      ? revision.encryption.map((k) => ({
+          algorithm: encryptionAlgorithm(k),
+          id: encode(k.keyId),
+          public: encode(k.publicKey),
+        }))
+      : [],
+    signing: revision
+      ? [
+          {
+            algorithm: 1,
+            id: encode(revision.signing.keyId),
+            public: encode(revision.signing.publicKey),
+          },
+        ]
+      : [],
+  };
+  if (!generation(g) || (revision && g.not_after <= g.not_before)) invalid();
+  for (const key of revision?.encryption ?? []) {
+    const sender = await createWebTTYE2EClientPayloadCrypto({
+      keyEnvelopeSuite: key.keyEnvelopeSuite,
+      recipients: [
+        {
+          keyId: key.keyId,
+          publicKey: key.publicKey,
+          keyEnvelopeSuite: key.keyEnvelopeSuite,
+        },
+      ],
+    });
+    await createWebTTYE2EServerPayloadCrypto(sender.sessionKeyGrant, key);
+  }
+  const digest = await generationDigest(
+    usage,
+    id,
+    previous ? decode(previous.fingerprint) : undefined,
+    g,
+  );
+  const proof = revision
+    ? await generationProof(revision.signing.privateKey, "possession", digest)
+    : undefined;
+  const authorization = authority
+    ? await generationProof(authority.privateKey, "transition", digest)
+    : undefined;
+  const data = JSON.stringify({
+    version: 2,
+    usage,
+    id,
+    history: [...(previous?.history ?? []), { ...g, proof, authorization }],
+  });
+  if (previous) await acceptWebTTYKeyringUpdate(previous, data, at);
+  else await parseWebTTYPublicKeyring(data);
+  return data;
+}
+
+export async function createWebTTYPublicKeyring(
+  usage: WebTTYIdentityUsage,
+  revision: WebTTYKeyringRevision,
+) {
+  return issueGeneration(usage, revision.validFrom, revision);
+}
+
+export async function rotateWebTTYPublicKeyring(
+  authority: WebTTYKeyringAuthorization,
+  revision: WebTTYKeyringRevision,
+) {
+  return issueGeneration(
+    authority.keyring.usage,
+    revision.validFrom,
+    revision,
+    authority,
+  );
+}
+
+export async function revokeWebTTYPublicKeyring(
+  authority: WebTTYKeyringAuthorization,
+  at = new Date(),
+) {
+  return issueGeneration(authority.keyring.usage, at, undefined, authority);
+}
