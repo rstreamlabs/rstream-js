@@ -233,6 +233,33 @@ encryption recipient. Store the suite with the private seed and retain the
 original recipient identity for replay. Calling the helper without a suite
 continues to create an X25519 identity.
 
+### Key exchange and authentication policies
+
+Use `selectWebTTYCryptoSuite` to check a proposed configuration before
+creating envelopes. Each ID in `webTTYCryptoSuites` identifies a complete
+combination of envelope, signature and payload. Supply the server list
+first. Include only suites usable by every intended recipient.
+
+```ts
+import { selectWebTTYCryptoSuite } from "@rstreamlabs/webtty";
+
+const suite = selectWebTTYCryptoSuite(
+  [1, 3],
+  [3, 1],
+  { keyExchange: "required" },
+  { authentication: "preferred" },
+);
+```
+
+This example selects suite 3, with X-Wing and ECDSA P-256. Requiring hybrid
+authentication as well would exclude both choices. Each additional policy
+restricts the result. A policy can also restrict the list with `suites`.
+An empty list, an unknown ID or no common suite causes an error.
+
+The selector operates on the supplied lists. Authenticate the remote
+identity and its offer before relying on the result. For replay, use the
+original grant, suite and authorized recipient key.
+
 ### FIPS-compatible session keys
 
 Applications that use E2E with a FIPS build of the Go client or engine must select the
