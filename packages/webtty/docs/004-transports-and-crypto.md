@@ -184,9 +184,9 @@ WebTTY E2E encryption.
 Protocol suite identifiers currently represented in the WebTTY protobuf
 contract are:
 
-| Field              | Protocol identifiers                                                                                                            |
-| ------------------ | ------------------------------------------------------------------------------------------------------------------------------- |
-| `payloadSuite`     | `aes-256-gcm`, `aes-256-gcm-random-nonce`, `chacha20-poly1305`                                                                  |
+| Field              | Protocol identifiers                                                                                                                                                  |
+| ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `payloadSuite`     | `aes-256-gcm`, `aes-256-gcm-random-nonce`, `chacha20-poly1305`                                                                                                        |
 | `keyEnvelopeSuite` | `hpke-x25519-hkdf-sha256-aes-256-gcm`, `hpke-xwing-hkdf-sha256-aes-256-gcm`, `p256-hkdf-sha256-aes-256-gcm-random-nonce`, `hpke-x25519-hkdf-sha256-chacha20-poly1305` |
 
 ### Hybrid session keys
@@ -205,10 +205,12 @@ import type { WebTTYExpectedServerIdentity } from "@rstreamlabs/webtty";
 function hybridPayload(server: WebTTYExpectedServerIdentity) {
   return createWebTTYE2EClientPayloadCrypto({
     keyEnvelopeSuite: webTTYHybridKeyEnvelopeSuite,
-    recipients: [{
-      keyId: server.encryptionKeyId,
-      publicKey: server.encryptionPublicKey,
-    }],
+    recipients: [
+      {
+        keyId: server.encryptionKeyId,
+        publicKey: server.encryptionPublicKey,
+      },
+    ],
   });
 }
 ```
