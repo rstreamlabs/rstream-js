@@ -1355,6 +1355,13 @@ test("guest policy is private to creation and capability checked before opening"
     { emails: Array.from({ length: 129 }, (_, i) => `u${i}@example.org`) },
     { password: true },
     { password: " " },
+    { password: "example-short" },
+    { password: "abcdeABCDEabcdeABCDE" },
+    { password: "example-password\r" },
+    { password: "example-password\u0000" },
+    { password: "example-password\ud800" },
+    { password: "example-" + "🚀".repeat(63) },
+    { ...guest, until: "2099-12-01T10:00Z" },
   ]) {
     await assert.rejects(
       ctrl.createTunnel({ protocol: "http", auth: { guest: invalid } }),

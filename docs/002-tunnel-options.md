@@ -46,8 +46,10 @@ for the browser flow.
 | `password`         | `password` is a shared secret. Read it from a secret store and never log the options. |
 
 Use at most 128 addresses and exact domains in total. GitHub organization
-logins can contain single hyphens between letters or digits. Set `until`
-to a future RFC 3339 timestamp with a time zone, such as
+logins can contain single hyphens between letters or digits. For password
+access, generate at least 16 characters with six distinct characters after
+case folding. Keep the UTF-8 value within 256 bytes and exclude NUL and line
+breaks. Set `until` to a future RFC 3339 timestamp with seconds and a time zone, such as
 `2030-10-12T18:00:00Z`. The runtime checks the audience and deadline
 before requesting publication. The returned
 `guestAuth` identifies the method. Keep the original creation options

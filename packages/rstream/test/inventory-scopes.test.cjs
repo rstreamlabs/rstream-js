@@ -61,6 +61,8 @@ test("guest bounds are explicit, exclusive and never carry a password", () => {
     {},
     { githubOrg: "design--team" },
     { emails: [] },
+    { emails: ["a".repeat(65) + "@example.org"] },
+    { githubOrg: "design-team", until: "2099-12-01T10:00Z" },
     { emails: ["demo@example.org"], githubOrg: "team" },
     { password: "secret" },
     { emailDomains: ["*.org"] },

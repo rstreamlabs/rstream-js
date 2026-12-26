@@ -16,11 +16,18 @@ const domain = z
     /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/i,
   )
   .max(253);
-const until = z.iso.datetime({ offset: true }).optional();
+const until = z.iso
+  .datetime({ offset: true })
+  .refine((value) => /T\d{2}:\d{2}:\d{2}/.test(value))
+  .optional();
+const guestEmail = z
+  .email()
+  .max(254)
+  .refine((value) => value.indexOf("@") <= 64);
 export const guestBoundsSchema = z.union([
   z
     .strictObject({
-      emails: z.array(z.email()).min(1).max(128).optional(),
+      emails: z.array(guestEmail).min(1).max(128).optional(),
       emailDomains: z.array(domain).min(1).max(128).optional(),
       until,
     })

@@ -5,6 +5,17 @@ import { RuntimeError } from "./errors";
 import type { CreateTunnelOptions } from "./types";
 import type { GuestAccess } from "./types";
 
+function validGuestPassword(value: unknown) {
+  return (
+    typeof value === "string" &&
+    Buffer.byteLength(value, "utf8") <= 256 &&
+    !value.includes("\0") &&
+    !/[\r\n\p{Surrogate}]/u.test(value) &&
+    Array.from(value.trim()).length >= 16 &&
+    new Set(value.toLowerCase()).size >= 6
+  );
+}
+
 function guestMethod(guest: GuestAccess) {
   if (guest.githubOrg) return "github_org";
   if (guest.googleWorkspace) return "google_workspace";
@@ -45,11 +56,7 @@ export function verifiedGuest(
   )
     throw invalid();
   const { password, ...audience } = guest;
-  if (
-    password !== undefined &&
-    (typeof password !== "string" || !password.trim())
-  )
-    throw invalid();
+  if (password !== undefined && !validGuestPassword(password)) throw invalid();
   const result = guestBoundsSchema.safeParse(
     password === undefined ? audience : { ...audience, password: true },
   );
