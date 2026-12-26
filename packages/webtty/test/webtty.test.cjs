@@ -1707,6 +1707,7 @@ test("WebTTY replay rejects malformed base64 event material", () => {
 for (const keyEnvelopeSuite of [
   "hpke-x25519-hkdf-sha256-aes-256-gcm",
   "p256-hkdf-sha256-aes-256-gcm-random-nonce",
+  webtty.webTTYHybridKeyEnvelopeSuite,
 ]) {
   test(`WebTTY replay decrypts engine key grants and events with ${keyEnvelopeSuite}`, async () => {
     const identity = await generateWebTTYE2EIdentity(keyEnvelopeSuite);
@@ -1741,8 +1742,12 @@ for (const keyEnvelopeSuite of [
         payload_key_id: b64url(clientCrypto.sessionKeyGrant.payloadKeyId),
         payload_suite: clientCrypto.sessionKeyGrant.payloadSuite,
       },
-      recipient_id: "device-1",
-      recipient_kind: "workspace_device",
+      ...(keyEnvelopeSuite === webtty.webTTYHybridKeyEnvelopeSuite
+        ? {
+            recipient_id: b64url(sessionEnvelope.recipientKeyId),
+            recipient_kind: "public_key",
+          }
+        : { recipient_id: "device-1", recipient_kind: "workspace_device" }),
       wrapped_key: Buffer.from(sessionEnvelope.wrappedKey).toString("base64"),
     };
     const replayCrypto = await createWebTTYE2EReplayPayloadCryptoFromKeyGrant(

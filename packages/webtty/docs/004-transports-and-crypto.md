@@ -191,6 +191,10 @@ contract are:
 
 ### Hybrid session keys
 
+The hybrid profile uses the experimental
+[HPKE hybrid specification](https://datatracker.ietf.org/doc/draft-ietf-hpke-pq/).
+Test both endpoints and recording replay before upgrading.
+
 For explicit endpoint trust, provision a server identity with
 `rstream webtty identity create --name shell-hybrid --crypto-profile hybrid`.
 Verify the public endpoint value through the same trusted channel used for
@@ -220,6 +224,9 @@ public key and the 1120-byte encapsulation belong to the same suite. The
 session still uses AES-256-GCM for terminal data and ECDSA P-256 for endpoint
 proofs. All recipients of one session key must use the same envelope suite.
 The client rejects a different advertised suite or a mixed recipient list.
+The example wraps the key for the server only. To let an operator replay a
+recording, include the authorized operator's X-Wing public key as a second
+recipient when opening the session. A signing key alone cannot decrypt it.
 
 Use `generateWebTTYE2EIdentity(webTTYHybridKeyEnvelopeSuite)` for a new
 encryption recipient. Store the suite with the private seed and retain the
@@ -275,7 +282,8 @@ async function createFIPSTerminal(
 Supply your event callbacks, call `connect()` and wait for the session
 acknowledgment before sending terminal input. Disconnect when the reader is done.
 
-Standard rstream endpoints accept both profiles. FIPS Go builds accept only the
+Standard Go and JavaScript endpoints support X25519, X-Wing and P-256.
+FIPS Go builds accept only the
 P-256 random-nonce profile for E2E and require WebTransport. Application E2E
 is optional unless server or workspace policy requires it; a transport-only
 connection does not protect terminal content from an Engine that terminates

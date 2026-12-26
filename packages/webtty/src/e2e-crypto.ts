@@ -524,15 +524,15 @@ async function unwrapPayloadKey(
 }
 
 async function xWingSuite() {
-  const { CipherSuite, HkdfSha256, Aes256Gcm } = await import("@hpke/core");
+  const hpke = await import("@hpke/core");
   const { XWing } = await import("@hpke/hybridkem-x-wing");
   const kem = new XWing();
   return {
     kem,
-    suite: new CipherSuite({
+    suite: new hpke.CipherSuite({
       kem,
-      kdf: new HkdfSha256(),
-      aead: new Aes256Gcm(),
+      kdf: new hpke.HkdfSha256(),
+      aead: new hpke.Aes256Gcm(),
     }),
   };
 }
