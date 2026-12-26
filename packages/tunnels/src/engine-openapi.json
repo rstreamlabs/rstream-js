@@ -256,6 +256,10 @@
           "tunnels"
         ],
         "properties": {
+          "update": {
+            "type": "string",
+            "description": "Optional plain-text CLI update notice for this subscription. Omitted unless a newer matching build is available and the client requested a notice."
+          },
           "snapshot_at": {
             "type": "string",
             "format": "date-time"
@@ -1788,6 +1792,17 @@
         "schema": {
           "type": "string"
         }
+      },
+      "CLIUpdate": {
+        "name": "Rstream-CLI-Update",
+        "in": "header",
+        "required": false,
+        "description": "Request an update notice in state.initial for the stable rstream CLI. Send one space-separated value containing agent, channel, version, OS and architecture. Unsupported, invalid or repeated values are ignored. This header does not affect authentication or inventory visibility.",
+        "schema": {
+          "type": "string",
+          "maxLength": 256
+        },
+        "example": "rstream stable 1.0.0 linux x86_64"
       },
       "WatchParams": {
         "name": "params",
@@ -3384,6 +3399,9 @@
         "parameters": [
           {
             "$ref": "#/components/parameters/WatchParams"
+          },
+          {
+            "$ref": "#/components/parameters/CLIUpdate"
           }
         ],
         "security": [
@@ -3444,6 +3462,9 @@
         "parameters": [
           {
             "$ref": "#/components/parameters/WatchParams"
+          },
+          {
+            "$ref": "#/components/parameters/CLIUpdate"
           }
         ],
         "security": [

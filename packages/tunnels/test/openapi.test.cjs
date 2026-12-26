@@ -172,3 +172,19 @@ test("engine list and watch operations document JSON params", () => {
   }
   assert.ok(engineOpenApiDocument.components.schemas.WatchParams);
 });
+
+test("the CLI update notice is optional and confined to watch subscriptions", () => {
+  const { components, paths } = engineOpenApiDocument;
+  const header = components.parameters.CLIUpdate;
+  assert.equal(header.name, "Rstream-CLI-Update");
+  assert.equal(header.in, "header");
+  assert.equal(header.required, false);
+  assert.equal(components.schemas.InitialState.properties.update.type, "string");
+  assert.ok(!components.schemas.InitialState.required.includes("update"));
+  const subscriptions = Object.entries(paths)
+    .filter(([, path]) =>
+      path.get?.parameters?.some((parameter) => parameter.$ref === "#/components/parameters/CLIUpdate"),
+    )
+    .map(([path]) => path);
+  assert.deepEqual(subscriptions.sort(), ["/api/sse", "/api/websocket"]);
+});
