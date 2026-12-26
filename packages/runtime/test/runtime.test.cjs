@@ -317,7 +317,7 @@ class RuntimeProtocolHarness {
         requestId: request.requestId,
         tunnelProperties: {
           ...props,
-          ...(request.guest?{guestAuth:{value:"email"}}:{}),
+          ...(request.guest && !this.options.dropGuestMethod?{guestAuth:{value:"email"}}:{}),
           hostname: props.hostname ?? { value: "app.t.example.test" },
           id: { value: "tun-1" },
           port: props.port ?? { value: 443 },
@@ -1332,4 +1332,11 @@ test("guest policy is private to creation and capability checked before opening"
  await assert.rejects(ctrl.createTunnel({protocol:"http",auth:{guest},...bad}));
  }
  assert.equal(engine.openTunnelMessages.length,1);
+});
+
+test("guest creation requires confirmation before forwarding",async(t)=>{
+ const engine=await new RuntimeProtocolHarness({guestMethods:["email"],dropGuestMethod:true}).start();
+ t.after(()=>engine.close());
+ const ctrl=await new Client({engine:engine.engine,tls:{rejectUnauthorized:false},token:"token-1"}).connect();
+ await assert.rejects(ctrl.createTunnel({protocol:"http",auth:{guest:{emails:["a@example.org"]}}}),{code:"ERR_RSTREAM_PROTOCOL"});
 });

@@ -69,5 +69,5 @@ export function verifiedGuest(
       "This engine does not advertise the requested guest method.",
       { code: "ERR_RSTREAM_UNSUPPORTED_TUNNEL" },
     );
-  return guest;
+  return { guest, method: choices[0] };
 }
