@@ -56,8 +56,10 @@ test("guest bounds are explicit, exclusive and never carry a password", () => {
       },
     }).success;
   assert.equal(check({ emails: ["demo@example.org"] }), true);
+  assert.equal(check({ githubOrg: "design-team" }), true);
   for (const invalid of [
     {},
+    { githubOrg: "design--team" },
     { emails: [] },
     { emails: ["demo@example.org"], githubOrg: "team" },
     { password: "secret" },

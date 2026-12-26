@@ -45,7 +45,11 @@ for the browser flow.
 | `microsoft_tenant` | `microsoftTenant` is the Entra tenant ID.                                             |
 | `password`         | `password` is a shared secret. Read it from a secret store and never log the options. |
 
-An optional `until` sets an absolute RFC 3339 deadline. The returned
+Use at most 128 addresses and exact domains in total. GitHub organization
+logins can contain single hyphens between letters or digits. Set `until`
+to a future RFC 3339 timestamp with a time zone, such as
+`2030-10-12T18:00:00Z`. The runtime checks the audience and deadline
+before requesting publication. The returned
 `guestAuth` identifies the method. Keep the original creation options
 private and check capabilities again on a new connection. A snapshot
 cannot recreate the guest audience.

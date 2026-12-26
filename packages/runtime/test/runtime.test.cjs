@@ -1322,7 +1322,7 @@ test("CORS policy survives control-channel creation and rejects incompatible opt
 
 test("guest policy is private to creation and capability checked before opening", async (t) => {
   const engine = await new RuntimeProtocolHarness({
-    guestMethods: ["email"],
+    guestMethods: ["email", "github_org", "password"],
   }).start();
   t.after(() => engine.close());
   const ctrl = await new Client({
@@ -1340,12 +1340,25 @@ test("guest policy is private to creation and capability checked before opening"
     { publish: false },
     { mtlsAuth: true },
     { auth: { guest, rstream: true } },
-    { auth: { guest: { githubOrg: "team" } } },
+    { auth: { guest: { googleWorkspace: "example.org" } } },
     { auth: { guest: { ...guest, password: "secret" } } },
     { guestAuth: "email" },
   ]) {
     await assert.rejects(
       ctrl.createTunnel({ protocol: "http", auth: { guest }, ...bad }),
+    );
+  }
+  for (const invalid of [
+    { githubOrg: "design--team" },
+    { ...guest, until: "2099-12-01" },
+    { emailDomains: ["*.example.org"] },
+    { emails: Array.from({ length: 129 }, (_, i) => `u${i}@example.org`) },
+    { password: true },
+    { password: " " },
+  ]) {
+    await assert.rejects(
+      ctrl.createTunnel({ protocol: "http", auth: { guest: invalid } }),
+      { code: "ERR_RSTREAM_INVALID_TUNNEL" },
     );
   }
   assert.equal(engine.openTunnelMessages.length, 1);

@@ -1,7 +1,17 @@
 // See LICENSE file in the project root for license information.
 
+import { guestBoundsSchema } from "@rstreamlabs/rstream/auth-token";
 import { RuntimeError } from "./errors";
 import type { CreateTunnelOptions } from "./types";
+import type { GuestAccess } from "./types";
+
+function guestMethod(guest: GuestAccess) {
+  if (guest.githubOrg) return "github_org";
+  if (guest.googleWorkspace) return "google_workspace";
+  if (guest.microsoftTenant) return "microsoft_tenant";
+  if (guest.password) return "password";
+  return "email";
+}
 
 export function verifiedGuest(
   options: CreateTunnelOptions,
@@ -15,9 +25,12 @@ export function verifiedGuest(
     );
   if (guest === undefined) return;
   const invalid = () =>
-    new RuntimeError("Choose one guest method on a published HTTP tunnel.", {
-      code: "ERR_RSTREAM_INVALID_TUNNEL",
-    });
+    new RuntimeError(
+      "Choose one guest method with a valid audience and an optional future RFC 3339 deadline on a published HTTP tunnel.",
+      {
+        code: "ERR_RSTREAM_INVALID_TUNNEL",
+      },
+    );
   if (
     !guest ||
     options.protocol !== "http" ||
@@ -31,43 +44,25 @@ export function verifiedGuest(
       options.auth.token !== options.tokenAuth)
   )
     throw invalid();
-  const names = [
-    "emails",
-    "emailDomains",
-    "googleWorkspace",
-    "githubOrg",
-    "microsoftTenant",
-    "password",
-    "until",
-  ];
+  const { password, ...audience } = guest;
   if (
-    Object.entries(guest).some(
-      ([key, value]) =>
-        !names.includes(key) ||
-        (key === "emails" || key === "emailDomains"
-          ? !Array.isArray(value) ||
-            !value.length ||
-            value.some((s: unknown) => typeof s !== "string" || !s.trim())
-          : typeof value !== "string" || !value.trim()),
-    )
+    password !== undefined &&
+    (typeof password !== "string" || !password.trim())
   )
     throw invalid();
-  const choices = [
-    guest.emails?.length || guest.emailDomains?.length ? "email" : "",
-    guest.googleWorkspace ? "google_workspace" : "",
-    guest.githubOrg ? "github_org" : "",
-    guest.microsoftTenant ? "microsoft_tenant" : "",
-    guest.password ? "password" : "",
-  ].filter(Boolean);
+  const result = guestBoundsSchema.safeParse(
+    password === undefined ? audience : { ...audience, password: true },
+  );
   if (
-    choices.length !== 1 ||
-    (guest.until !== undefined && !(Date.parse(guest.until) > Date.now()))
+    !result.success ||
+    (result.data.until && !(Date.parse(result.data.until) > Date.now()))
   )
     throw invalid();
-  if (!methods?.includes(choices[0] ?? ""))
+  const method = guestMethod(guest);
+  if (!methods?.includes(method))
     throw new RuntimeError(
       "This engine does not advertise the requested guest method.",
       { code: "ERR_RSTREAM_UNSUPPORTED_TUNNEL" },
     );
-  return { guest, method: choices[0] };
+  return { guest, method };
 }

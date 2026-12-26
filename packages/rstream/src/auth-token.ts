@@ -31,7 +31,10 @@ export const guestBoundsSchema = z.union([
     ),
   z.strictObject({ googleWorkspace: domain, until }),
   z.strictObject({
-    githubOrg: z.string().regex(/^[a-z0-9](?:[a-z0-9-]{0,37}[a-z0-9])?$/i),
+    githubOrg: z
+      .string()
+      .regex(/^[a-z0-9](?:[a-z0-9-]{0,37}[a-z0-9])?$/i)
+      .refine((login) => !login.includes("--")),
     until,
   }),
   z.strictObject({ microsoftTenant: z.guid(), until }),
