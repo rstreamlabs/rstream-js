@@ -1,5 +1,7 @@
 // See LICENSE file in the project root for license information.
 
+import { webTTYFIPSCompatibleKeyEnvelopeSuite } from "../dist/index.mjs";
+import { webTTYHybridKeyEnvelopeSuite } from "../dist/index.mjs";
 import { createWebTTYE2EClientPayloadCrypto } from "../dist/index.mjs";
 import { createWebTTYE2EClientPayloadCryptoFromLocalTrust } from "../dist/node.mjs";
 import { nodeWebSocketFactory } from "../dist/node.mjs";
@@ -67,12 +69,22 @@ async function createRuntimeEndpointIdentity() {
   if (!runtimeClientIdentityFile) return undefined;
   const raw = await fs.readFile(runtimeClientIdentityFile, "utf8");
   const doc = JSON.parse(raw);
-  assert.equal(
-    doc.crypto_suite,
-    "webtty-endpoint-x25519-ecdsa-p256-v1",
+  const p256 =
+    doc.crypto_suite ===
+    "webtty-endpoint-p256-hkdf-sha256-aes-256-gcm-random-nonce-ecdsa-p256-v1";
+  const hybrid = doc.crypto_suite === "webtty-endpoint-xwing-ecdsa-p256-v1";
+  assert.ok(
+    p256 ||
+      hybrid ||
+      doc.crypto_suite === "webtty-endpoint-x25519-ecdsa-p256-v1",
     "unexpected WebTTY endpoint identity suite",
   );
   return {
+    keyEnvelopeSuite: p256
+      ? webTTYFIPSCompatibleKeyEnvelopeSuite
+      : hybrid
+        ? webTTYHybridKeyEnvelopeSuite
+        : undefined,
     signing: {
       keyId: base64URLDecode(doc.signing_key_id),
       privateKey: base64URLDecode(doc.signing_private_key),
@@ -86,6 +98,12 @@ function parseRuntimeServerIdentity(value) {
   const parts = value.split(":");
   if (parts.length !== 4) return undefined;
   return {
+    keyEnvelopeSuite:
+      base64URLDecode(parts[1]).length === 1216
+        ? webTTYHybridKeyEnvelopeSuite
+        : base64URLDecode(parts[1]).length === 65
+          ? webTTYFIPSCompatibleKeyEnvelopeSuite
+          : undefined,
     encryptionKeyId: base64URLDecode(parts[0]),
     encryptionPublicKey: base64URLDecode(parts[1]),
     signingKeyId: base64URLDecode(parts[2]),
