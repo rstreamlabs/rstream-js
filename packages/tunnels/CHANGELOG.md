@@ -1,5 +1,11 @@
 # @rstreamlabs/tunnels
 
+## 4.2.1
+
+### Patch Changes
+
+- 48aadde: Refresh the Engine OpenAPI reference for optional CLI update notices and temporary unavailability on SSE and WebSocket subscriptions.
+
 ## 4.2.0
 
 ### Minor Changes
