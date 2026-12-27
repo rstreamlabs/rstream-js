@@ -1663,6 +1663,13 @@ export class WebTTY {
       : undefined;
   }
 
+  /** Public identifier for the acknowledged session key. */
+  public get payloadKeyId(): Uint8Array | undefined {
+    return this.cryptoSuite
+      ? this.execConfig.payloadCrypto?.sessionKeyGrant?.payloadKeyId?.slice()
+      : undefined;
+  }
+
   private prepareOffer(): void {
     const {
       keyrings,

@@ -1,11 +1,16 @@
 // See LICENSE file in the project root for license information.
 
+import type { WebTTY } from "@rstreamlabs/webtty";
+import type { WebTTYClientConfig } from "@rstreamlabs/webtty";
+import type { TerminalCryptoInfo } from "./crypto-badge.js";
 import type { WebTTYClientEndpointIdentity } from "@rstreamlabs/webtty";
 import type { WebTTYExpectedServerIdentity } from "@rstreamlabs/webtty";
 import type { WebTTYPayloadCrypto } from "@rstreamlabs/webtty";
 import type { WebTTYPayloadCryptoInfo } from "@rstreamlabs/webtty";
 
 export type WebTTYTerminalSecurityConfig = {
+  keyrings?: WebTTYClientConfig["keyrings"];
+  cryptoPolicy?: WebTTYClientConfig["cryptoPolicy"];
   endpointIdentity?: WebTTYClientEndpointIdentity;
   expectedServerIdentity?: WebTTYExpectedServerIdentity;
   expectsAuthenticatedE2E?: boolean;
@@ -27,6 +32,8 @@ export function webTTYSecurityExpectsE2E(
 ) {
   return (
     !!security?.expectsAuthenticatedE2E ||
+    !!security?.keyrings ||
+    !!security?.cryptoPolicy ||
     !!security?.endpointIdentity ||
     !!security?.expectedServerIdentity ||
     !!security?.payloadCrypto
@@ -79,19 +86,34 @@ export function formatWebTTYCryptoSessionId(
   return `${value.slice(0, 12)}...${value.slice(-8)}`;
 }
 
+// Use the authenticated session after OpenAck. A proposed payload grant
+// cannot establish the remote identity or confirm mutual authentication.
+export function verifiedWebTTYCryptoInfo(
+  session: Pick<WebTTY, "cryptoSuite" | "payloadKeyId">,
+): TerminalCryptoInfo | null {
+  const suite = session.cryptoSuite;
+  if (!suite) return null;
+  return {
+    payloadKeyId: session.payloadKeyId,
+    payloadCipher: "AES-256-GCM",
+    payloadTagBits: 128,
+    keyAgreement: suite.hybridKeyExchange
+      ? "HPKE X-Wing"
+      : suite.keyEnvelope === "hpke-x25519-hkdf-sha256-aes-256-gcm"
+        ? "HPKE X25519"
+        : "ECDH P-256",
+    hybridKeyExchange: suite.hybridKeyExchange,
+    hybridAuthentication: suite.hybridAuthentication,
+  };
+}
+
 export function webTTYCryptoBadgeState(
   status: WebTTYConnectionStatus,
   security: WebTTYTerminalSecurityConfig | undefined,
+  verified?: TerminalCryptoInfo | null,
 ): WebTTYCryptoBadgeState | null {
-  const cryptoInfo =
-    status === "connected" || status === "completed"
-      ? describeWebTTYPayloadCrypto(security?.payloadCrypto)
-      : null;
-  if (cryptoInfo) {
-    return status === "completed" ? "closed" : "verified";
-  }
-  if (!webTTYSecurityExpectsE2E(security)) {
-    return null;
-  }
-  return status === "error" ? "failed" : "pending";
+  if (verified && status === "connected") return "verified";
+  if (verified && status === "completed") return "closed";
+  if (!webTTYSecurityExpectsE2E(security)) return null;
+  return status === "connecting" ? "pending" : "failed";
 }

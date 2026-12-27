@@ -120,3 +120,16 @@ sessions do not display an end-to-end encryption badge. Do not pass keys or
 credentials to the badge.
 
 Follow [Contributing](../../CONTRIBUTING.md) for workspace checks and package maintenance.
+
+## Session security
+
+Each tab reports the suite acknowledged by its own WebTTY connection.
+The security card shows the key exchange and the signature independently.
+For example, HPKE X-Wing with ECDSA P-256 carries the post-quantum key
+exchange indicator. The post-quantum authentication indicator requires
+the ML-DSA-65 and ECDSA P-384 composite signature. A configured policy
+or a proposed key grant alone cannot activate either indicator.
+
+Use `keyrings` with `cryptoPolicy` in the session security configuration
+to negotiate among enrolled identities. A reconnect obtains a fresh
+configuration from the session factory.
