@@ -35,6 +35,11 @@ Use `npm run changeset` for published package changes that need a release entry.
 
 ## Release dispatch
 
+When changesets are pending, the workflow opens or updates the version pull
+request and skips packaging. Review the version bumps and workspace dependencies
+before merging that pull request. Once the changesets are consumed, the workflow
+packs versions that are missing from npm.
+
 To delegate a manual run of [the release workflow](.github/workflows/release.yml),
 set the optional repository variable `RELEASE_DISPATCH_ACTOR` to the verified
 GitHub App login. Use `main` and the same login for a rerun. Pushes still

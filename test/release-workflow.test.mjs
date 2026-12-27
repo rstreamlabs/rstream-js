@@ -35,3 +35,21 @@ test("delegated release runs require a manual dispatch from main by the same act
     assert.match(condition, /github\.triggering_actor == github\.actor/);
   }
 });
+
+test("packing waits for the version pull request to consume all changesets", () => {
+  const version = candidateWorkflow
+    .split("\n  version:")[1]
+    .split("\n  candidate:")[0];
+  const candidate = candidateWorkflow
+    .split("\n  candidate:")[1]
+    .split("\n  approve:")[0];
+  assert.match(version, /id: changesets\s+uses: changesets\/action@/);
+  assert.match(
+    version,
+    /has-changesets: \$\{\{ steps\.changesets\.outputs\.has-changesets \}\}/,
+  );
+  assert.match(
+    candidate,
+    /needs: version\s+if: >-\s+needs\.version\.outputs\.has-changesets == 'false' &&/,
+  );
+});
