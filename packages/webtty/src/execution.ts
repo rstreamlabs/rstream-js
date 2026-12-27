@@ -14,6 +14,8 @@ export type WebTTYCommandOutput = "both" | "stderr" | "stdout";
 export type WebTTYCommandStream = "stderr" | "stdout";
 
 export interface WebTTYRemoteExecutorConfig {
+  cryptoPolicy?: WebTTYClientConfig["cryptoPolicy"];
+  keyrings?: WebTTYClientConfig["keyrings"];
   webSocketFactory?: WebTTYWebSocketFactory;
   execPath?: string;
   managed?: WebTTYManagedSessionConfig;
@@ -337,6 +339,8 @@ function clientConfig(
   execPath: string | undefined,
 ): WebTTYClientConfig {
   return {
+    cryptoPolicy: config.cryptoPolicy,
+    keyrings: config.keyrings,
     webSocketFactory: config.webSocketFactory,
     heartbeatIntervalMs: config.heartbeatIntervalMs,
     managed: config.managed,

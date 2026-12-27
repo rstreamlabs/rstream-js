@@ -7,3 +7,5 @@ Select WebTTY suites using independent key exchange and authentication policies.
 Create and verify signed public key histories for enrollment, rotation and revocation.
 
 Authenticate WebTTY sessions with ML-DSA-65 and ECDSA P-384 composite signing keys in compatible WebCrypto runtimes.
+
+Negotiate WebTTY suites from trusted keyrings, generate hybrid endpoints on supported runtimes and inspect the authenticated suite after opening a session.

@@ -22,6 +22,8 @@ export type WebTTYSignatureSuite =
 export type WebTTYAuthRequirement = "none" | "client-proof";
 
 export interface WebTTYClientProofTranscript {
+  clientDeviceId?: string;
+  clientBrowserId?: string;
   attachGrantHash?: Uint8Array;
   authRequirement?: WebTTYAuthRequirement;
   clientCredentialHash?: Uint8Array;
@@ -33,7 +35,8 @@ export interface WebTTYClientProofTranscript {
   keyEnvelopeSuite?: WebTTYKeyEnvelopeSuite;
   payloadSuite?: WebTTYPayloadCipherSuite;
   projectId?: string;
-  protocolVersion?: "webtty-1";
+  protocolVersion?: "webtty-1" | "webtty-2";
+  negotiationHash?: Uint8Array;
   requestedRole?: string;
   serverEncryptionKeyId?: Uint8Array;
   serverId?: string;
@@ -50,7 +53,8 @@ export interface WebTTYServerProofTranscript {
   keyEnvelopeSuites?: WebTTYKeyEnvelopeSuite[];
   payloadSuites?: WebTTYPayloadCipherSuite[];
   projectId?: string;
-  protocolVersion?: "webtty-1";
+  protocolVersion?: "webtty-1" | "webtty-2";
+  negotiationHash?: Uint8Array;
   serverEncryptionKeyId?: Uint8Array;
   serverId?: string;
   serverNonce?: Uint8Array;
@@ -98,6 +102,13 @@ export function webTTYClientProofTranscriptBytes(
     lengthPrefixed(transcript.clientCredentialHash),
     lengthPrefixedString(transcript.issuedAt),
     lengthPrefixedString(transcript.expiresAt),
+    ...(transcript.protocolVersion === "webtty-2"
+      ? [
+          lengthPrefixed(transcript.negotiationHash),
+          lengthPrefixedString(transcript.clientDeviceId),
+          lengthPrefixedString(transcript.clientBrowserId),
+        ]
+      : []),
   );
 }
 
@@ -119,18 +130,22 @@ export async function hashWebTTYAttachGrant(
   return sha256(grant ?? new Uint8Array());
 }
 
-export async function generateWebTTYSigningIdentity(): Promise<WebTTYSigningIdentity> {
+export async function generateWebTTYSigningIdentity(
+  options: { extractable?: boolean } = {},
+): Promise<WebTTYSigningIdentity> {
   const pair = await globalThis.crypto.subtle.generateKey(
     { name: "ECDSA", namedCurve: "P-256" },
-    true,
+    options.extractable ?? true,
     ["sign", "verify"],
   );
   const publicKey = new Uint8Array(
     await globalThis.crypto.subtle.exportKey("spki", pair.publicKey),
   );
-  const privateKey = new Uint8Array(
-    await globalThis.crypto.subtle.exportKey("pkcs8", pair.privateKey),
-  );
+  const privateKey = pair.privateKey.extractable
+    ? new Uint8Array(
+        await globalThis.crypto.subtle.exportKey("pkcs8", pair.privateKey),
+      )
+    : pair.privateKey;
   return {
     keyId: await webTTYSigningKeyID(publicKey),
     privateKey,
@@ -226,6 +241,9 @@ export function webTTYServerProofTranscriptBytes(
     payloadSuitesBytes(transcript.payloadSuites),
     keyEnvelopeSuitesBytes(transcript.keyEnvelopeSuites),
     signatureSuitesBytes(transcript.signatureSuites),
+    ...(transcript.protocolVersion === "webtty-2"
+      ? [lengthPrefixed(transcript.negotiationHash)]
+      : []),
   );
 }
 
@@ -235,7 +253,10 @@ export async function hashWebTTYServerProofTranscript(
   return sha256(webTTYServerProofTranscriptBytes(transcript));
 }
 
-function protocolVersionCode(value: "webtty-1" | undefined): number {
+function protocolVersionCode(
+  value: "webtty-1" | "webtty-2" | undefined,
+): number {
+  if (value === "webtty-2") return 2;
   return value === "webtty-1" || value === undefined ? 1 : 0;
 }
 

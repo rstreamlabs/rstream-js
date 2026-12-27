@@ -80,3 +80,27 @@ test("Composite key export requires opt-in and import validates both public comp
     sdk.importWebTTYCompositeSigningIdentity(first.publicKey, raw.slice(0, -1)),
   );
 });
+
+test("new endpoints choose independent algorithms and keep signing handles private", async () => {
+  for (const [policy, id] of [
+    [{}, 4],
+    [{ authentication: "disabled" }, 3],
+    [{ keyExchange: "disabled" }, 5],
+    [{ suites: [1] }, 1],
+    [{ suites: [2] }, 2],
+  ]) {
+    const endpoint = await sdk.generateWebTTYEndpointIdentity({ policy });
+    assert.equal(endpoint.suite.id, id);
+    const key = endpoint.signing.privateKey;
+    assert.equal((key.ecdsa ?? key).extractable, false);
+    assert.equal(
+      endpoint.encryption.keyEnvelopeSuite,
+      endpoint.keyEnvelopeSuite,
+    );
+  }
+  await assert.rejects(
+    sdk.generateWebTTYEndpointIdentity({
+      policy: { authentication: "required", suites: [1, 3] },
+    }),
+  );
+});

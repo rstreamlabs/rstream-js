@@ -100,7 +100,35 @@ The SDK exposes payload crypto hooks through `payloadCrypto`. It also provides
 `createWebTTYE2EServerPayloadCrypto` helpers for WebCrypto-backed E2E payload
 encryption.
 
-### Default E2E profile
+### Endpoint identity and session policy
+
+`generateWebTTYEndpointIdentity()` selects the strongest eligible suite
+before enrollment. A runtime with ML-DSA-65 and ECDSA P-384 can provision
+hybrid signing and X-Wing encryption together. To require both, pass the
+same policy when generating keys and when constructing the client.
+
+```ts
+import { generateWebTTYEndpointIdentity } from "@rstreamlabs/webtty";
+import type { WebTTYCryptoPolicy } from "@rstreamlabs/webtty";
+
+const cryptoPolicy: WebTTYCryptoPolicy = {
+  keyExchange: "required",
+  authentication: "required",
+};
+const endpointIdentity = await generateWebTTYEndpointIdentity({
+  policy: cryptoPolicy,
+});
+```
+
+With the default `preferred` policy, a runtime without ML-DSA support
+can enroll with X-Wing and ECDSA P-256. Verify the resulting public
+identity with the other endpoint. An enrolled identity keeps its signing
+algorithm. A failed handshake never causes a retry with a weaker key.
+
+### X25519 payload helper
+
+The low-level payload helper retains its X25519 default for existing
+applications. Pass the selected envelope suite when using other keys.
 
 | Layer         | Suite                                                                |
 | ------------- | -------------------------------------------------------------------- |
@@ -197,8 +225,7 @@ Test both endpoints and recording replay before upgrading.
 
 For explicit endpoint trust, provision a server identity with
 `rstream webtty identity create --name shell-hybrid --crypto-profile hybrid`.
-Verify the public endpoint value through the same trusted channel used for
-the default profile. Pass its encryption key to the payload helper and the
+Verify the public endpoint value through your trusted provisioning channel. Pass its encryption key to the payload helper and the
 complete identity to the client's `expectedServerIdentity` option.
 
 ```ts
@@ -276,6 +303,15 @@ An empty list, an unknown ID or no common suite causes an error.
 The selector operates on the supplied lists. Authenticate the remote
 identity and its offer before relying on the result. For replay, use the
 original grant, suite and authorized recipient key.
+
+For a negotiated session, pass `cryptoPolicy` and `keyrings` in the
+`WebTTY` client configuration. Supply your verified public history in
+`keyrings.identity`, the corresponding signing handles in `keyrings.signing`
+and the trusted peer history in `keyrings.server`. Include every additional
+recording recipient in `keyrings.recipients`. The client creates the grant
+after checking the server proof. Omit fixed identities and prebuilt grants
+when using keyrings. Read `client.cryptoSuite` after the server acknowledges
+the opening. It stays undefined until the authenticated session opens.
 
 ### Endpoint key history
 

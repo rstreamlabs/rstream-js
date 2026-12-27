@@ -99,7 +99,10 @@ function allows(rule: WebTTYPostQuantumPolicy | undefined, hybrid: boolean) {
   }
 }
 
-function policyAllows(policy: WebTTYCryptoPolicy, suite: WebTTYCryptoSuite) {
+export function webTTYCryptoPolicyAllows(
+  policy: WebTTYCryptoPolicy,
+  suite: WebTTYCryptoSuite,
+) {
   return (
     allows(policy.keyExchange, suite.hybridKeyExchange) &&
     allows(policy.authentication, suite.hybridAuthentication) &&
@@ -132,7 +135,9 @@ export function selectWebTTYCryptoSuite(
     if (!suite || !client.includes(id) || (best && rank(best) >= rank(suite))) {
       return best;
     }
-    return policies.every((p) => policyAllows(p, suite)) ? suite : best;
+    return policies.every((p) => webTTYCryptoPolicyAllows(p, suite))
+      ? suite
+      : best;
   }, undefined);
   if (!selected) throw new Error("no compatible WebTTY crypto suite");
   return selected;
