@@ -1,5 +1,16 @@
 # @rstreamlabs/tunnels
 
+## 4.3.0
+
+### Minor Changes
+
+- 10da636: Support guest-protected HTTP links, bounded creation grants and guest method summaries. The runtime requires a compatible 1.4.8 control channel.
+
+### Patch Changes
+
+- Updated dependencies [10da636]
+  - @rstreamlabs/rstream@3.14.0
+
 ## 4.2.1
 
 ### Patch Changes

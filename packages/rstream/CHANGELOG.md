@@ -1,5 +1,11 @@
 # @rstreamlabs/rstream
 
+## 3.14.0
+
+### Minor Changes
+
+- 10da636: Support guest-protected HTTP links, bounded creation grants and guest method summaries. The runtime requires a compatible 1.4.8 control channel.
+
 ## 3.13.0
 
 ### Minor Changes
