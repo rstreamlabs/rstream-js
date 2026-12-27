@@ -14,6 +14,7 @@ import {
 import {
   verifiedWebTTYCryptoInfo,
   webTTYCryptoBadgeState,
+  webTTYSecurityExpectsE2E,
 } from "./webtty-security.js";
 import { getXtermTheme } from "./theme.js";
 import type {
@@ -99,13 +100,7 @@ export function WebTTYTab({
         {
           hasClientEndpointIdentity: !!security?.endpointIdentity,
           hasExpectedServerIdentity: !!security?.expectedServerIdentity,
-          expectsAuthenticatedE2E:
-            !!security?.expectsAuthenticatedE2E ||
-            !!security?.keyrings ||
-            !!security?.cryptoPolicy ||
-            !!security?.endpointIdentity ||
-            !!security?.expectedServerIdentity ||
-            !!security?.payloadCrypto,
+          expectsAuthenticatedE2E: webTTYSecurityExpectsE2E(security),
         },
       ),
     [security, url],

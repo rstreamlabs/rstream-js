@@ -3,6 +3,7 @@
 import * as HoverCardPrimitive from "@radix-ui/react-hover-card";
 import { ShieldCheck } from "lucide-react";
 import { useState } from "react";
+import { formatWebTTYCryptoSessionId } from "./webtty-security.js";
 import type { ComponentProps } from "react";
 export type TerminalCryptoState = "closed" | "failed" | "pending" | "verified";
 export type TerminalCryptoInfo = {
@@ -29,15 +30,6 @@ function HoverCardContent({
     </HoverCardPrimitive.Portal>
   );
 }
-function formatSessionId(bytes?: Uint8Array) {
-  if (!bytes?.byteLength) return null;
-  const value = Array.from(bytes, (byte) =>
-    byte.toString(16).padStart(2, "0"),
-  ).join("");
-  return value.length <= 20
-    ? value
-    : `${value.slice(0, 12)}...${value.slice(-8)}`;
-}
 export function TerminalCryptoBadge({
   info,
   state,
@@ -48,7 +40,7 @@ export function TerminalCryptoBadge({
   const [open, setOpen] = useState(false);
   const verified = state === "verified" && !!info;
   const established = verified || state === "closed";
-  const sessionId = formatSessionId(info?.payloadKeyId);
+  const sessionId = formatWebTTYCryptoSessionId(info?.payloadKeyId);
   const title = verified
     ? "End-to-end encrypted"
     : state === "closed"
