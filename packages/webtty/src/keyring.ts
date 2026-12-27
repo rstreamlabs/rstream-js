@@ -33,6 +33,7 @@ export interface WebTTYKeyGeneration {
   readonly not_before: number;
   readonly not_after: number;
   readonly revoked: boolean;
+  readonly revoked_id?: string;
   readonly encryption: readonly WebTTYGenerationKey[];
   readonly signing: readonly WebTTYGenerationKey[];
   readonly proof?: string;
@@ -104,6 +105,7 @@ function generation(value: unknown): value is WebTTYKeyGeneration {
       "not_before",
       "not_after",
       "revoked",
+      "revoked_id",
       "encryption",
       "signing",
       "proof",
@@ -115,6 +117,8 @@ function generation(value: unknown): value is WebTTYKeyGeneration {
     value.not_before > 0 &&
     integer(value.not_after) &&
     typeof value.revoked === "boolean" &&
+    (value.revoked_id === undefined ||
+      (!value.revoked && material(value.revoked_id))) &&
     keyList(value.encryption) &&
     keyList(value.signing) &&
     (value.secondary_proof === undefined || material(value.secondary_proof)) &&
@@ -160,6 +164,7 @@ function generationDigest(
       new Uint8Array([Number(g.revoked)]),
       keyBytes(g.encryption),
       keyBytes(g.signing),
+      g.revoked_id ? lengthPrefixed(decode(g.revoked_id)) : new Uint8Array(),
     ),
   );
 }
@@ -174,7 +179,42 @@ function generationTranscript(
   );
 }
 
-async function verifyKeys(g: WebTTYKeyGeneration, seen: Set<string>) {
+function checkContinuity(
+  g: WebTTYKeyGeneration,
+  previous: WebTTYKeyGeneration | undefined,
+  seen: Set<string>,
+  revoked: Set<string>,
+) {
+  if (g.revoked_id) {
+    if (
+      !seen.has(g.revoked_id) ||
+      revoked.has(g.revoked_id) ||
+      (decode(g.revoked_id).length !== 16 &&
+        previous?.signing[1]?.id !== g.revoked_id)
+    )
+      invalid();
+    revoked.add(g.revoked_id);
+  }
+  for (const key of [...g.signing, ...g.encryption]) {
+    if (revoked.has(key.id)) invalid();
+    if (seen.has(key.id)) {
+      if (
+        !previous ||
+        g.not_after > previous.not_after ||
+        ![...previous.signing, ...previous.encryption].some(
+          (prior) =>
+            prior.id === key.id &&
+            prior.public === key.public &&
+            prior.algorithm === key.algorithm,
+        )
+      )
+        invalid();
+    }
+    seen.add(key.id);
+  }
+}
+
+async function verifyKeys(g: WebTTYKeyGeneration) {
   const signer = g.signing[0];
   if (
     !signer ||
@@ -218,10 +258,6 @@ async function verifyKeys(g: WebTTYKeyGeneration, seen: Set<string>) {
       );
     }
   }
-  for (const key of [...g.signing, ...g.encryption]) {
-    if (seen.has(key.id)) invalid();
-    seen.add(key.id);
-  }
   return decode(signer.public);
 }
 
@@ -229,7 +265,6 @@ async function verifyRevision(
   g: WebTTYKeyGeneration,
   previous: WebTTYKeyGeneration | undefined,
   digest: Uint8Array,
-  seen: Set<string>,
 ) {
   if (previous) {
     const signer = previous.signing[0];
@@ -259,7 +294,7 @@ async function verifyRevision(
     return;
   }
   if (g.not_after <= g.not_before || !g.proof) invalid();
-  const signer = await verifyKeys(g, seen);
+  const signer = await verifyKeys(g);
   const secondary = g.signing[1];
   if (secondary) {
     const publicKey = decode(secondary.public);
@@ -323,6 +358,7 @@ async function verifyHistory(value: unknown, previous?: WebTTYPublicKeyring) {
   )
     invalid();
   const seen = new Set<string>();
+  const revoked = new Set<string>();
   const fingerprints: Uint8Array[] = [];
   for (const [index, g] of history.entries()) {
     if (g.generation !== index + 1) invalid();
@@ -332,7 +368,16 @@ async function verifyHistory(value: unknown, previous?: WebTTYPublicKeyring) {
       fingerprints[index - 1],
       g,
     );
-    await verifyRevision(g, history[index - 1], digest, seen);
+    const prior = history[index - 1];
+    if (
+      previous &&
+      index >= previous.history.length &&
+      !g.revoked &&
+      g.signing[0]?.algorithm !== prior?.signing[0]?.algorithm
+    )
+      invalid();
+    checkContinuity(g, prior, seen, revoked);
+    await verifyRevision(g, prior, digest);
     if (
       previous &&
       index + 1 === previous.history.length &&
@@ -398,6 +443,7 @@ export interface WebTTYKeyringRevision {
   encryption: readonly WebTTYE2EIdentity[];
   signing: WebTTYSigningIdentity;
   secondarySigning?: WebTTYSigningIdentity;
+  revokedKeyId?: string;
   validFrom: Date;
   validUntil: Date;
 }
@@ -449,6 +495,9 @@ async function issueGeneration(
     not_before: Math.floor(at.getTime() / 1000),
     not_after: revision ? Math.floor(revision.validUntil.getTime() / 1000) : 0,
     revoked: !revision,
+    ...(revision?.revokedKeyId === undefined
+      ? {}
+      : { revoked_id: revision.revokedKeyId }),
     encryption: revision
       ? revision.encryption.map((k) => ({
           algorithm: encryptionAlgorithm(k),

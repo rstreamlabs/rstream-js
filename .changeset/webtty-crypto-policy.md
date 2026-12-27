@@ -13,3 +13,5 @@ Negotiate WebTTY suites from trusted keyrings, generate hybrid endpoints on supp
 Protect workspace device and recovery envelopes with X-Wing and verify composite workspace signatures in a separate signing context.
 
 Verify composite key histories on browsers without native ML-DSA public key import. Signing keys remain in WebCrypto.
+
+Verify selective rotations and revocations in signed WebTTY histories.

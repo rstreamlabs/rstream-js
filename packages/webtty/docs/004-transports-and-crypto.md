@@ -355,7 +355,13 @@ const keys = activeWebTTYKeyGeneration(next);
 Store the accepted revision atomically. A revocation issued with
 `revokeWebTTYPublicKeyring` also advances the history. In that case the
 active generation lookup fails and the verifier must deny new sessions.
-Retain older decryption keys separately for authorized recording access.
+To replace one key, carry the other active keys into the next revision
+with the same expiry. To revoke a secondary signer or an active or archived
+recipient, omit that key and pass its ID in `revokedKeyId`. Remove revoked
+private material from application storage, including replay storage.
+A retired ID cannot reappear. A change of primary signing algorithm
+requires a new enrollment. Upgrade all readers before using selective
+revisions.
 
 ### FIPS-compatible session keys
 

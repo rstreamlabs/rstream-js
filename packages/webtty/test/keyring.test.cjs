@@ -115,3 +115,42 @@ test("browser device enrollment, rotation and terminal revocation", async () => 
     ),
   );
 });
+
+test("selective revisions bind the revoked ID and reject reinstatement", async () => {
+  const first = await revision();
+  const added = await revision();
+  const original = await sdk.parseWebTTYPublicKeyring(
+    await sdk.createWebTTYPublicKeyring("webtty", first),
+  );
+  const authorize = (keyring) => ({
+    keyring,
+    privateKey: first.signing.privateKey,
+  });
+  const rotate = (previous, next) =>
+    sdk.rotateWebTTYPublicKeyring(authorize(previous), next);
+  const old = original.history[0].encryption[0].id;
+  const replacement = { ...first, encryption: added.encryption };
+  const data = await rotate(original, { ...replacement, revokedKeyId: old });
+  const advanced = await sdk.acceptWebTTYKeyringUpdate(original, data, start);
+  assert.equal(advanced.id, original.id);
+  assert.equal(advanced.history.at(-1).revoked_id, old);
+  await assert.rejects(rotate(advanced, first));
+  await assert.rejects(rotate(advanced, { ...replacement, revokedKeyId: old }));
+  await assert.rejects(rotate(original, { ...first, revokedKeyId: old }));
+  await assert.rejects(
+    rotate(original, {
+      ...replacement,
+      validUntil: new Date(end.getTime() + 1000),
+    }),
+  );
+  const altered = JSON.parse(data);
+  delete altered.history[1].revoked_id;
+  await assert.rejects(sdk.parseWebTTYPublicKeyring(JSON.stringify(altered)));
+});
+
+test("Go selective recipient revocation has the same history fingerprint", async () => {
+  const update = require("./fixtures/selective-go.json");
+  const ring = await sdk.parseWebTTYPublicKeyring(JSON.stringify(update));
+  assert.equal(ring.fingerprint, "p62NzUN4ZGRrEYnjgIGEl4MYGdBFWyzNdDvmVJfD6TQ");
+  assert.equal(ring.history[2].revoked_id, ring.history[0].encryption[0].id);
+});
