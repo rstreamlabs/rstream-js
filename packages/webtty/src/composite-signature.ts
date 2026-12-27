@@ -260,22 +260,33 @@ async function verifyInput(
     signature.length > pqSignatureSize + 104
   )
     return false;
-  const pqBytes = bytes(concat(pqSPKI, publicKey.subarray(0, pqPublicSize)));
+  const pqBytes = bytes(publicKey.subarray(0, pqPublicSize));
   const ecBytes = bytes(publicKey.subarray(pqPublicSize));
   const first = bytes(signature.subarray(0, pqSignatureSize));
   const second = bytes(
     webCryptoECDSADERToRawSignature(signature.subarray(pqSignatureSize), 48),
   );
-  const [mlDSA, ecdsa] = await Promise.all([
-    globalThis.crypto.subtle.importKey("spki", pqBytes, pq, false, ["verify"]),
-    globalThis.crypto.subtle.importKey("raw", ecBytes, ec, false, ["verify"]),
-  ]);
-  return (
-    (await globalThis.crypto.subtle.verify(
-      ecSignature,
-      ecdsa,
-      second,
-      input,
-    )) && globalThis.crypto.subtle.verify(pqSignature, mlDSA, first, input)
-  );
+  const subtle = globalThis.crypto.subtle;
+  const ecdsa = await subtle.importKey("raw", ecBytes, ec, false, ["verify"]);
+  if (!(await subtle.verify(ecSignature, ecdsa, second, input))) return false;
+  const mlDSA = await importVerifier(pqBytes);
+  if (mlDSA) return subtle.verify(pqSignature, mlDSA, first, input);
+  const { ml_dsa65 } = await import("@noble/post-quantum/ml-dsa.js");
+  return ml_dsa65.verify(first, input, pqBytes, { context: label });
+}
+
+async function importVerifier(publicKey: Uint8Array) {
+  try {
+    return await globalThis.crypto.subtle.importKey(
+      "spki",
+      bytes(concat(pqSPKI, publicKey)),
+      pq,
+      false,
+      ["verify"],
+    );
+  } catch (error) {
+    if (error instanceof DOMException && error.name === "NotSupportedError")
+      return undefined;
+    throw error;
+  }
 }

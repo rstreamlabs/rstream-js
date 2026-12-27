@@ -104,3 +104,57 @@ test("new endpoints choose independent algorithms and keep signing handles priva
     }),
   );
 });
+
+function interceptMLDSA(t, method, index, handler) {
+  const subtle = globalThis.crypto.subtle;
+  const original = subtle[method].bind(subtle);
+  t.mock.method(subtle, method, (...args) =>
+    args[index]?.name === "ML-DSA-65" ? handler() : original(...args),
+  );
+}
+
+test("a verifier without native ML-DSA authenticates both components of Go histories", async (t) => {
+  const unsupported = () => {
+    throw new DOMException("Unsupported algorithm", "NotSupportedError");
+  };
+  interceptMLDSA(t, "importKey", 2, unsupported);
+  interceptMLDSA(t, "generateKey", 0, unsupported);
+  const parse = (data) => sdk.parseWebTTYPublicKeyring(JSON.stringify(data));
+  const ring = await parse(go);
+  assert.equal(ring.fingerprint, "OFZeDI_LacvwcopiFQiHpoTf1BGd2IZZbLJy96Rtyv8");
+  for (const [generation, field] of [
+    [0, "proof"],
+    [1, "authorization"],
+  ]) {
+    for (const offset of [0, 3308, -1]) {
+      const altered = structuredClone(go);
+      const entry = altered.history[generation];
+      const signature = Buffer.from(entry[field], "base64url");
+      signature[offset < 0 ? signature.length - 1 : offset] ^= 1;
+      entry[field] = signature.toString("base64url");
+      await assert.rejects(parse(altered));
+    }
+  }
+  const endpoint = await sdk.generateWebTTYEndpointIdentity();
+  assert.equal(endpoint.suite.id, 3);
+  await assert.rejects(
+    sdk.generateWebTTYEndpointIdentity({
+      policy: { authentication: "required" },
+    }),
+    { name: "NotSupportedError" },
+  );
+});
+
+test("native import errors never trigger a second verification", async (t) => {
+  interceptMLDSA(t, "importKey", 2, () => {
+    throw new DOMException("Invalid key", "DataError");
+  });
+  await assert.rejects(sdk.parseWebTTYPublicKeyring(JSON.stringify(go)), {
+    name: "DataError",
+  });
+});
+
+test("a negative native verification is final", async (t) => {
+  interceptMLDSA(t, "verify", 0, () => false);
+  await assert.rejects(sdk.parseWebTTYPublicKeyring(JSON.stringify(go)));
+});

@@ -125,6 +125,14 @@ can enroll with X-Wing and ECDSA P-256. Verify the resulting public
 identity with the other endpoint. An enrolled identity keeps its signing
 algorithm. A failed handshake never causes a retry with a weaker key.
 
+A client can verify a server’s composite key history even when it cannot
+create a composite signer. The SDK checks ECDSA P-384 with WebCrypto and
+requires a valid ML-DSA-65 signature over the same input. If WebCrypto
+reports that importing the ML-DSA-65 public key is unsupported, the SDK
+loads the verification function from `@noble/post-quantum`. Allow your
+bundler to include this module. The portable verifier receives only public
+data. A rejected signature or an invalid key stops verification.
+
 ### X25519 payload helper
 
 The low-level payload helper retains its X25519 default for existing
