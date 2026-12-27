@@ -23,6 +23,7 @@ import { verifyWebTTYServerProofTranscript } from "./auth-proof";
 import { WebTTYFrameDecoder } from "./transport-frames";
 import { getErrorMessage } from "./transport-diagnostics";
 import { redactEndpointCredentials } from "./transport-diagnostics";
+import { signingAlgorithm } from "./proof-codec";
 import * as WebTTYProto from "../.generated/protobuf/webtty";
 import { webTTYSigningKeyID } from "./auth-proof";
 import type { WebTTYSignatureSuite } from "./auth-proof";
@@ -681,6 +682,9 @@ function signatureSuiteFromProto(
 ): WebTTYSignatureSuite | undefined {
   switch (suite) {
     case WebTTYProto.rstream.webtty.protobuf.SignatureSuite
+      .SIGNATURE_SUITE_ECDSA_P384_SHA384:
+      return "ecdsa-p384-sha384";
+    case WebTTYProto.rstream.webtty.protobuf.SignatureSuite
       .SIGNATURE_SUITE_ECDSA_P256_SHA256:
       return "ecdsa-p256-sha256";
     case WebTTYProto.rstream.webtty.protobuf.SignatureSuite
@@ -692,6 +696,9 @@ function signatureSuiteFromProto(
 }
 
 function signatureSuiteForKey(publicKey: Uint8Array) {
+  if (signingAlgorithm(publicKey) === 3)
+    return WebTTYProto.rstream.webtty.protobuf.SignatureSuite
+      .SIGNATURE_SUITE_ECDSA_P384_SHA384;
   return publicKey.byteLength === 2049
     ? WebTTYProto.rstream.webtty.protobuf.SignatureSuite
         .SIGNATURE_SUITE_MLDSA65_ECDSA_P384_SHA512
@@ -1693,7 +1700,10 @@ export class WebTTY {
     if (!suite) throw new Error("Unsupported WebTTY endpoint algorithms.");
     if (cryptoPolicy)
       selectWebTTYCryptoSuite([suite.id], [suite.id], cryptoPolicy);
-    if (suite.hybridKeyExchange && suite.hybridAuthentication)
+    if (
+      (suite.hybridKeyExchange && suite.hybridAuthentication) ||
+      suite.signature === "ecdsa-p384-sha384"
+    )
       this.offer = clientCryptoOffer([suite], cryptoPolicy);
   }
 

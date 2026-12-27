@@ -121,7 +121,7 @@ const endpointIdentity = await generateWebTTYEndpointIdentity({
 ```
 
 With the default `preferred` policy, a runtime without ML-DSA support
-can enroll with X-Wing and ECDSA P-256. Verify the resulting public
+can enroll with X-Wing and ECDSA P-384. Verify the resulting public
 identity with the other endpoint. An enrolled identity keeps its signing
 algorithm. A failed handshake never causes a retry with a weaker key.
 
@@ -294,6 +294,11 @@ non-extractable signing keys by default. The operation rejects when either
 algorithm is unavailable. Decide which capabilities to offer before opening
 the connection. Never retry a failed proof with another identity.
 
+For a classical signing key, call `generateWebTTYSigningIdentity` with
+`{ signature: "ecdsa-p384-sha384", extractable: false }`. The low-level
+helper retains ECDSA P-256 and extractable keys as its defaults for
+existing applications.
+
 ### Key exchange and authentication policies
 
 Use `selectWebTTYCryptoSuite` to check a proposed configuration before
@@ -305,15 +310,16 @@ first. Include only suites usable by every intended recipient.
 import { selectWebTTYCryptoSuite } from "@rstreamlabs/webtty";
 
 const suite = selectWebTTYCryptoSuite(
-  [1, 3],
-  [3, 1],
+  [1, 3, 7],
+  [7, 3, 1],
   { keyExchange: "required" },
   { authentication: "preferred" },
 );
 ```
 
-This example selects suite 3, with X-Wing and ECDSA P-256. Requiring hybrid
-authentication as well would exclude both choices. Each additional policy
+This example selects suite 7, with X-Wing and ECDSA P-384. Both endpoints
+also support suite 3 with ECDSA P-256. Requiring hybrid authentication
+would exclude all three choices. Each additional policy
 restricts the result. A policy can also restrict the list with `suites`.
 An empty list, an unknown ID or no common suite causes an error.
 
@@ -338,6 +344,11 @@ storage. Only distribute the returned public history. Verify it with
 `parseWebTTYPublicKeyring` and compare the ID, usage and fingerprint against
 the enrollment record before trusting an endpoint.
 
+With a composite primary key, use `secondarySigning` and optionally
+`tertiarySigning` for independent ECDSA session keys. Each curve can
+appear once. The ECDSA key in a composite signature must remain separate
+from the session keys. Only the primary signer can authorize updates.
+
 The owner calls `rotateWebTTYPublicKeyring` with the previous signing key
 and the replacement keys. Each verifier starts from its last trusted record.
 
@@ -356,7 +367,7 @@ Store the accepted revision atomically. A revocation issued with
 `revokeWebTTYPublicKeyring` also advances the history. In that case the
 active generation lookup fails and the verifier must deny new sessions.
 To replace one key, carry the other active keys into the next revision
-with the same expiry. To revoke a secondary signer or an active or archived
+with the same expiry. To revoke a session signer or an active or archived
 recipient, omit that key and pass its ID in `revokedKeyId`. Remove revoked
 private material from application storage, including replay storage.
 A retired ID cannot reappear. A change of primary signing algorithm
@@ -369,6 +380,8 @@ Applications that use E2E with a FIPS build of the Go client or engine must sele
 P-256/HKDF-SHA256/AES-256-GCM random-nonce profile and use WebTransport.
 Pass the authorized HTTPS terminal URL, the provisioned server public
 endpoint identity, and the client's locally held signing identity.
+Use ECDSA P-384 for new endpoints (suite 9) or ECDSA P-256 for an
+existing enrollment on that curve (suite 2).
 
 ```ts
 import { createWebTTYE2EClientPayloadCrypto } from "@rstreamlabs/webtty";

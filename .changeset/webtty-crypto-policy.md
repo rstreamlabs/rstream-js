@@ -14,6 +14,8 @@ Protect workspace device and recovery envelopes with X-Wing and verify composite
 
 Verify composite key histories on browsers without native ML-DSA public key import. Signing keys remain in WebCrypto.
 
+Prefer ECDSA P-384 with SHA-384 for new endpoints that use classical signatures. Support independent P-384 and P-256 session keys under a composite primary key.
+
 Verify selective rotations and revocations in signed WebTTY histories.
 
 Run independent browser clients against one persistent WebTTY server with the local enrollment example.

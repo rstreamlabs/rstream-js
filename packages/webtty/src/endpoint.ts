@@ -38,9 +38,12 @@ export async function generateWebTTYEndpointIdentity(
       .filter((s) => !s.hybridAuthentication)
       .map((s) => s.id);
     const suite = selectWebTTYCryptoSuite(supported, supported, policy);
+    if (suite.signature === "mldsa65-ecdsa-p384-sha512")
+      throw new Error("No classical WebTTY signing algorithm.");
     return {
       suite,
       signing: await generateWebTTYSigningIdentity({
+        signature: suite.signature,
         extractable: options.extractable ?? false,
       }),
     };

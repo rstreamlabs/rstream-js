@@ -48,6 +48,30 @@ export const webTTYCryptoSuites: readonly WebTTYCryptoSuite[] = Object.freeze([
     hybridAuthentication: true,
   }),
   Object.freeze({
+    id: 7,
+    keyEnvelope: webTTYHybridKeyEnvelopeSuite,
+    signature: "ecdsa-p384-sha384",
+    payload: "aes-256-gcm",
+    hybridKeyExchange: true,
+    hybridAuthentication: false,
+  }),
+  Object.freeze({
+    id: 8,
+    keyEnvelope: "hpke-x25519-hkdf-sha256-aes-256-gcm",
+    signature: "ecdsa-p384-sha384",
+    payload: "aes-256-gcm",
+    hybridKeyExchange: false,
+    hybridAuthentication: false,
+  }),
+  Object.freeze({
+    id: 9,
+    keyEnvelope: "p256-hkdf-sha256-aes-256-gcm-random-nonce",
+    signature: "ecdsa-p384-sha384",
+    payload: "aes-256-gcm-random-nonce",
+    hybridKeyExchange: false,
+    hybridAuthentication: false,
+  }),
+  Object.freeze({
     id: 3,
     keyEnvelope: webTTYHybridKeyEnvelopeSuite,
     signature: "ecdsa-p256-sha256",
@@ -112,7 +136,9 @@ export function webTTYCryptoPolicyAllows(
 
 function rank(suite: WebTTYCryptoSuite) {
   return (
-    Number(suite.hybridKeyExchange) * 2 + Number(suite.hybridAuthentication)
+    Number(suite.hybridKeyExchange) * 4 +
+    Number(suite.hybridAuthentication) * 2 +
+    Number(suite.signature === "ecdsa-p384-sha384")
   );
 }
 

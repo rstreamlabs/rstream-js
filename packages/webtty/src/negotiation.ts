@@ -153,7 +153,13 @@ function recipient(ring: WebTTYPublicKeyring, suite: WebTTYCryptoSuite) {
 function signer(ring: WebTTYPublicKeyring, suite: WebTTYCryptoSuite) {
   if (ring.usage !== "webtty") invalid();
   return activeWebTTYKeyGeneration(ring).signing.find(
-    (k) => k.algorithm === (suite.hybridAuthentication ? 2 : 1),
+    (k) =>
+      k.algorithm ===
+      (suite.hybridAuthentication
+        ? 2
+        : suite.signature === "ecdsa-p384-sha384"
+          ? 3
+          : 1),
   );
 }
 

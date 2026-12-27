@@ -3,8 +3,8 @@
 Two browsers run the same command against one local server. Each browser
 generates its own signing key and exports only a public history. Both
 sessions require X-Wing. A browser with native ML-DSA signing uses a
-composite signature. A browser with only ECDSA signing still verifies
-the composite signature on the server history.
+composite signature. A browser with only ECDSA signing uses P-384 and
+still verifies the composite signature on the server history.
 
 ## Local setup
 
@@ -40,7 +40,7 @@ node approve.mjs "$work/first.pub.json" "$first_pin" \
   "$work/second.pub.json" "$second_pin" > "$work/clients.json"
 cd "$work"
 rstream webtty identity keyring create --file server.json --valid-for 2h \
-  --signing mldsa65-ecdsa-p384-sha512,ecdsa-p256-sha256
+  --signing mldsa65-ecdsa-p384-sha512,ecdsa-p384-sha384
 rstream webtty identity keyring public --file server.json > server.pub.json
 rstream webtty identity keyring fingerprint --file server.json
 rstream webtty server --listen 127.0.0.1:8080 --allow-unauthenticated \

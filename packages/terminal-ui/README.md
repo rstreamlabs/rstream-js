@@ -125,7 +125,7 @@ Follow [Contributing](../../CONTRIBUTING.md) for workspace checks and package ma
 
 Each tab reports the suite acknowledged by its own WebTTY connection.
 The security card shows the key exchange and the signature independently.
-For example, HPKE X-Wing with ECDSA P-256 carries the post-quantum key
+For example, HPKE X-Wing with ECDSA P-384 carries the post-quantum key
 exchange indicator. The post-quantum authentication indicator requires
 the ML-DSA-65 and ECDSA P-384 composite signature. A configured policy
 or a proposed key grant alone cannot activate either indicator.

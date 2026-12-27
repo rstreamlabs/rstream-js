@@ -84,7 +84,7 @@ async function runtimeKeyrings() {
       const privateKey = base64URLDecode(key.private);
       if (key.algorithm === 2)
         return importWebTTYCompositeSigningIdentity(publicKey, privateKey);
-      assert.equal(key.algorithm, 1);
+      assert.ok(key.algorithm === 1 || key.algorithm === 3);
       return { publicKey, privateKey, keyId: base64URLDecode(key.id) };
     }),
   );
@@ -100,17 +100,19 @@ async function createRuntimeEndpointIdentity() {
   if (!runtimeClientIdentityFile) return undefined;
   const raw = await fs.readFile(runtimeClientIdentityFile, "utf8");
   const doc = JSON.parse(raw);
+  const classical = doc.crypto_suite.replace(
+    /-ecdsa-p384-sha384-v1$/,
+    "-ecdsa-p256-v1",
+  );
   const p256 =
-    doc.crypto_suite ===
+    classical ===
     "webtty-endpoint-p256-hkdf-sha256-aes-256-gcm-random-nonce-ecdsa-p256-v1";
   const composite =
     doc.crypto_suite === "webtty-endpoint-xwing-mldsa65-ecdsa-p384-sha512-v1";
   const hybrid =
-    composite || doc.crypto_suite === "webtty-endpoint-xwing-ecdsa-p256-v1";
+    composite || classical === "webtty-endpoint-xwing-ecdsa-p256-v1";
   assert.ok(
-    p256 ||
-      hybrid ||
-      doc.crypto_suite === "webtty-endpoint-x25519-ecdsa-p256-v1",
+    p256 || hybrid || classical === "webtty-endpoint-x25519-ecdsa-p256-v1",
     "unexpected WebTTY endpoint identity suite",
   );
   return {

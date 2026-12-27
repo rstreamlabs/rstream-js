@@ -1,6 +1,7 @@
 // See LICENSE file in the project root for license information.
 
 import * as WebTTYProto from "../.generated/protobuf/webtty";
+import { proofHash } from "./proof-codec";
 import { be32 } from "./proof-codec";
 import { concat } from "./proof-codec";
 import { lengthPrefixed } from "./proof-codec";
@@ -18,7 +19,7 @@ const clientAuthTranscriptDomain = "rstream-webtty-client-auth-v1";
 const serverAuthTranscriptDomain = "rstream-webtty-server-auth-v1";
 
 export type WebTTYSignatureSuite =
-  "ecdsa-p256-sha256" | "mldsa65-ecdsa-p384-sha512";
+  "ecdsa-p256-sha256" | "ecdsa-p384-sha384" | "mldsa65-ecdsa-p384-sha512";
 export type WebTTYAuthRequirement = "none" | "client-proof";
 
 export interface WebTTYClientProofTranscript {
@@ -114,8 +115,14 @@ export function webTTYClientProofTranscriptBytes(
 
 export async function hashWebTTYClientProofTranscript(
   transcript: WebTTYClientProofTranscript,
+  signature?: WebTTYSignatureSuite,
 ): Promise<Uint8Array> {
-  return sha256(webTTYClientProofTranscriptBytes(transcript));
+  if (signatureSuiteCode(signature) === 0)
+    throw new Error("Unsupported WebTTY signature suite.");
+  return proofHash(
+    webTTYClientProofTranscriptBytes(transcript),
+    signature === "ecdsa-p384-sha384",
+  );
 }
 
 export async function hashWebTTYClientCredential(
@@ -131,10 +138,19 @@ export async function hashWebTTYAttachGrant(
 }
 
 export async function generateWebTTYSigningIdentity(
-  options: { extractable?: boolean } = {},
+  options: {
+    extractable?: boolean;
+    signature?: "ecdsa-p256-sha256" | "ecdsa-p384-sha384";
+  } = {},
 ): Promise<WebTTYSigningIdentity> {
+  const signature = options.signature ?? "ecdsa-p256-sha256";
+  if (signature !== "ecdsa-p256-sha256" && signature !== "ecdsa-p384-sha384")
+    throw new Error("Unsupported WebTTY signing algorithm.");
   const pair = await globalThis.crypto.subtle.generateKey(
-    { name: "ECDSA", namedCurve: "P-256" },
+    {
+      name: "ECDSA",
+      namedCurve: signature === "ecdsa-p384-sha384" ? "P-384" : "P-256",
+    },
     options.extractable ?? true,
     ["sign", "verify"],
   );
@@ -158,11 +174,7 @@ export async function signWebTTYClientProofTranscript(
   transcript: WebTTYClientProofTranscript,
 ): Promise<WebTTYProofSignature> {
   const transcriptBytes = webTTYClientProofTranscriptBytes(transcript);
-  return signWebTTYProofTranscript(
-    privateKey,
-    transcriptBytes,
-    await sha256(transcriptBytes),
-  );
+  return signWebTTYProofTranscript(privateKey, transcriptBytes);
 }
 
 export async function verifyWebTTYClientProofTranscript(
@@ -182,11 +194,7 @@ export async function signWebTTYServerProofTranscript(
   transcript: WebTTYServerProofTranscript,
 ): Promise<WebTTYProofSignature> {
   const transcriptBytes = webTTYServerProofTranscriptBytes(transcript);
-  return signWebTTYProofTranscript(
-    privateKey,
-    transcriptBytes,
-    await sha256(transcriptBytes),
-  );
+  return signWebTTYProofTranscript(privateKey, transcriptBytes);
 }
 
 export async function verifyWebTTYServerProofTranscript(
@@ -250,7 +258,11 @@ export function webTTYServerProofTranscriptBytes(
 export async function hashWebTTYServerProofTranscript(
   transcript: WebTTYServerProofTranscript,
 ): Promise<Uint8Array> {
-  return sha256(webTTYServerProofTranscriptBytes(transcript));
+  return proofHash(
+    webTTYServerProofTranscriptBytes(transcript),
+    transcript.signatureSuites?.length === 1 &&
+      transcript.signatureSuites[0] === "ecdsa-p384-sha384",
+  );
 }
 
 function protocolVersionCode(
@@ -286,6 +298,7 @@ function keyEnvelopeSuiteCode(
 }
 
 function signatureSuiteCode(value: WebTTYSignatureSuite | undefined): number {
+  if (value === "ecdsa-p384-sha384") return 3;
   if (value === "mldsa65-ecdsa-p384-sha512") return 2;
   if (value === "ecdsa-p256-sha256" || value === undefined) return 1;
   return 0;

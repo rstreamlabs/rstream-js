@@ -24,7 +24,9 @@ async function enroll() {
   const identity = await parseWebTTYPublicKeyring(exported);
   field("signing").textContent = suite.hybridAuthentication
     ? "ML-DSA-65 + ECDSA P-384"
-    : "ECDSA P-256";
+    : suite.signature === "ecdsa-p384-sha384"
+      ? "ECDSA P-384"
+      : "ECDSA P-256";
   field("browser").textContent = identity.fingerprint;
   field("save").onclick = () => {
     const link = document.createElement("a");
@@ -76,7 +78,9 @@ async function run(browser) {
           const result = document.createElement("li");
           const proof = suite.hybridAuthentication
             ? "Hybrid authentication (ML-DSA-65 + ECDSA P-384)"
-            : "Classical authentication (ECDSA P-256)";
+            : suite.signature === "ecdsa-p384-sha384"
+              ? "Classical authentication (ECDSA P-384)"
+              : "Classical authentication (ECDSA P-256)";
           result.textContent =
             "Verified server " +
             server.id +

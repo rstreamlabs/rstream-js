@@ -4,6 +4,7 @@ import type { WebTTYSigningIdentity } from "./auth-proof";
 import type { WebTTYE2EIdentity } from "./e2e-crypto";
 import { webTTYFIPSCompatibleKeyEnvelopeSuite } from "./e2e-crypto";
 import { webTTYHybridKeyEnvelopeSuite } from "./hybrid-profile";
+import { signingAlgorithm } from "./proof-codec";
 import { signWebTTYProofTranscript } from "./proof-codec";
 import { webTTYSigningKeyID } from "./auth-proof";
 import { createWebTTYE2EClientPayloadCrypto } from "./e2e-crypto";
@@ -38,6 +39,7 @@ export interface WebTTYKeyGeneration {
   readonly signing: readonly WebTTYGenerationKey[];
   readonly proof?: string;
   readonly secondary_proof?: string;
+  readonly tertiary_proof?: string;
   readonly authorization?: string;
 }
 
@@ -110,6 +112,7 @@ function generation(value: unknown): value is WebTTYKeyGeneration {
       "signing",
       "proof",
       "secondary_proof",
+      "tertiary_proof",
       "authorization",
     ]) &&
     integer(value.generation, 128) &&
@@ -122,6 +125,7 @@ function generation(value: unknown): value is WebTTYKeyGeneration {
     keyList(value.encryption) &&
     keyList(value.signing) &&
     (value.secondary_proof === undefined || material(value.secondary_proof)) &&
+    (value.tertiary_proof === undefined || material(value.tertiary_proof)) &&
     (value.proof === undefined || material(value.proof)) &&
     (value.authorization === undefined || material(value.authorization))
   );
@@ -170,7 +174,11 @@ function generationDigest(
 }
 
 function generationTranscript(
-  purpose: "possession" | "secondary-possession" | "transition",
+  purpose:
+    | "possession"
+    | "secondary-possession"
+    | "tertiary-possession"
+    | "transition",
   digest: Uint8Array,
 ) {
   return concat(
@@ -190,7 +198,7 @@ function checkContinuity(
       !seen.has(g.revoked_id) ||
       revoked.has(g.revoked_id) ||
       (decode(g.revoked_id).length !== 16 &&
-        previous?.signing[1]?.id !== g.revoked_id)
+        !previous?.signing.slice(1).some((k) => k.id === g.revoked_id))
     )
       invalid();
     revoked.add(g.revoked_id);
@@ -214,15 +222,33 @@ function checkContinuity(
   }
 }
 
+// Both public encodings end with the same uncompressed P-384 point when
+// the underlying ECDSA key is reused. Their key identifiers are different.
+function checkSigningRoles(history: readonly WebTTYKeyGeneration[]) {
+  const roles = new Map<string, number>();
+  for (const generation of history) {
+    for (const key of generation.signing) {
+      if (key.algorithm !== 2 && key.algorithm !== 3) continue;
+      const point = encode(decode(key.public).subarray(-97));
+      const previous = roles.get(point);
+      if (previous !== undefined && previous !== key.algorithm) {
+        throw new Error("WebTTY signing keys must be independent.");
+      }
+      roles.set(point, key.algorithm);
+    }
+  }
+}
+
 async function verifyKeys(g: WebTTYKeyGeneration) {
   const signer = g.signing[0];
   if (
     !signer ||
-    g.signing.length > 2 ||
-    signer.algorithm !== (decode(signer.public).length === 2049 ? 2 : 1) ||
-    (g.signing.length === 2 &&
-      (signer.algorithm !== 2 || g.signing[1]?.algorithm !== 1)) ||
-    (g.signing.length === 2) !== (g.secondary_proof !== undefined) ||
+    g.signing.length > 3 ||
+    new Set(g.signing.map((k) => k.algorithm)).size !== g.signing.length ||
+    signer.algorithm !== signingAlgorithm(decode(signer.public)) ||
+    (g.signing.length > 1 && signer.algorithm !== 2) ||
+    g.signing.length >= 2 !== (g.secondary_proof !== undefined) ||
+    (g.signing.length === 3) !== (g.tertiary_proof !== undefined) ||
     signer.id !== encode(await webTTYSigningKeyID(decode(signer.public))) ||
     g.encryption.length === 0 ||
     new Set(g.encryption.map((k) => k.algorithm)).size !== g.encryption.length
@@ -288,6 +314,7 @@ async function verifyRevision(
       g.encryption.length ||
       g.signing.length ||
       g.secondary_proof !== undefined ||
+      g.tertiary_proof !== undefined ||
       g.proof !== undefined
     )
       invalid();
@@ -295,17 +322,20 @@ async function verifyRevision(
   }
   if (g.not_after <= g.not_before || !g.proof) invalid();
   const signer = await verifyKeys(g);
-  const secondary = g.signing[1];
-  if (secondary) {
-    const publicKey = decode(secondary.public);
+  for (const [key, purpose, proof] of [
+    [g.signing[1], "secondary-possession", g.secondary_proof],
+    [g.signing[2], "tertiary-possession", g.tertiary_proof],
+  ] as const) {
+    if (!key) continue;
+    const publicKey = decode(key.public);
     if (
-      publicKey.byteLength === 2049 ||
-      secondary.id !== encode(await webTTYSigningKeyID(publicKey)) ||
-      !g.secondary_proof ||
+      key.algorithm !== signingAlgorithm(publicKey) ||
+      key.id !== encode(await webTTYSigningKeyID(publicKey)) ||
+      !proof ||
       !(await verifyWebTTYProofTranscript(
         publicKey,
-        generationTranscript("secondary-possession", digest),
-        decode(g.secondary_proof),
+        generationTranscript(purpose, digest),
+        decode(proof),
       ))
     )
       invalid();
@@ -357,6 +387,7 @@ async function verifyHistory(value: unknown, previous?: WebTTYPublicKeyring) {
         previous.history.length >= history.length))
   )
     invalid();
+  checkSigningRoles(history);
   const seen = new Set<string>();
   const revoked = new Set<string>();
   const fingerprints: Uint8Array[] = [];
@@ -443,6 +474,7 @@ export interface WebTTYKeyringRevision {
   encryption: readonly WebTTYE2EIdentity[];
   signing: WebTTYSigningIdentity;
   secondarySigning?: WebTTYSigningIdentity;
+  tertiarySigning?: WebTTYSigningIdentity;
   revokedKeyId?: string;
   validFrom: Date;
   validUntil: Date;
@@ -468,15 +500,15 @@ function encryptionAlgorithm(key: WebTTYE2EIdentity) {
 
 async function generationProof(
   key: WebTTYSigningIdentity["privateKey"],
-  purpose: "possession" | "secondary-possession" | "transition",
+  purpose:
+    | "possession"
+    | "secondary-possession"
+    | "tertiary-possession"
+    | "transition",
   digest: Uint8Array,
 ) {
   const transcript = generationTranscript(purpose, digest);
-  const proof = await signWebTTYProofTranscript(
-    key,
-    transcript,
-    await sha256(transcript),
-  );
+  const proof = await signWebTTYProofTranscript(key, transcript);
   return encode(proof.signature);
 }
 
@@ -508,23 +540,27 @@ async function issueGeneration(
     signing: revision
       ? [
           {
-            algorithm: revision.signing.publicKey.length === 2049 ? 2 : 1,
+            algorithm: signingAlgorithm(revision.signing.publicKey),
             id: encode(revision.signing.keyId),
             public: encode(revision.signing.publicKey),
           },
-          ...(revision.secondarySigning
-            ? [
-                {
-                  algorithm: 1,
-                  id: encode(revision.secondarySigning.keyId),
-                  public: encode(revision.secondarySigning.publicKey),
-                },
-              ]
-            : []),
+          ...[revision.secondarySigning, revision.tertiarySigning].flatMap(
+            (key) =>
+              key
+                ? [
+                    {
+                      algorithm: signingAlgorithm(key.publicKey),
+                      id: encode(key.keyId),
+                      public: encode(key.publicKey),
+                    },
+                  ]
+                : [],
+          ),
         ]
       : [],
   };
   if (!generation(g) || (revision && g.not_after <= g.not_before)) invalid();
+  checkSigningRoles([...(previous?.history ?? []), g]);
   for (const key of revision?.encryption ?? []) {
     const sender = await createWebTTYE2EClientPayloadCrypto({
       keyEnvelopeSuite: key.keyEnvelopeSuite,
@@ -554,6 +590,13 @@ async function issueGeneration(
         digest,
       )
     : undefined;
+  const tertiaryProof = revision?.tertiarySigning
+    ? await generationProof(
+        revision.tertiarySigning.privateKey,
+        "tertiary-possession",
+        digest,
+      )
+    : undefined;
   const authorization = authority
     ? await generationProof(authority.privateKey, "transition", digest)
     : undefined;
@@ -563,7 +606,13 @@ async function issueGeneration(
     id,
     history: [
       ...(previous?.history ?? []),
-      { ...g, proof, secondary_proof: secondaryProof, authorization },
+      {
+        ...g,
+        proof,
+        secondary_proof: secondaryProof,
+        tertiary_proof: tertiaryProof,
+        authorization,
+      },
     ],
   });
   if (previous) await acceptWebTTYKeyringUpdate(previous, data, at);

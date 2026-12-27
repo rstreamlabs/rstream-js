@@ -104,6 +104,7 @@ export function verifiedWebTTYCryptoInfo(
         : "ECDH P-256",
     hybridKeyExchange: suite.hybridKeyExchange,
     hybridAuthentication: suite.hybridAuthentication,
+    signature: suite.signature,
   };
 }
 

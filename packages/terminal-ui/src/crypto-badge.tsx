@@ -13,6 +13,7 @@ export type TerminalCryptoInfo = {
   keyAgreement: string;
   hybridKeyExchange?: boolean;
   hybridAuthentication?: boolean;
+  signature?: string;
 };
 const classes = (...values: string[]) => values.join(" ");
 const HoverCard = HoverCardPrimitive.Root;
@@ -130,7 +131,9 @@ export function TerminalCryptoBadge({
                 <dd className="font-medium text-foreground">
                   {info.hybridAuthentication
                     ? "ECDSA P-384 + ML-DSA-65"
-                    : "ECDSA P-256"}
+                    : info.signature === "ecdsa-p384-sha384"
+                      ? "ECDSA P-384"
+                      : "ECDSA P-256"}
                 </dd>
               </>
             ) : null}

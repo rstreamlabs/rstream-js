@@ -84,7 +84,10 @@ test("Composite key export requires opt-in and import validates both public comp
 test("new endpoints choose independent algorithms and keep signing handles private", async () => {
   for (const [policy, id] of [
     [{}, 4],
-    [{ authentication: "disabled" }, 3],
+    [{ authentication: "disabled" }, 7],
+    [{ suites: [3] }, 3],
+    [{ suites: [8] }, 8],
+    [{ suites: [9] }, 9],
     [{ keyExchange: "disabled" }, 5],
     [{ suites: [1] }, 1],
     [{ suites: [2] }, 2],
@@ -136,7 +139,7 @@ test("a verifier without native ML-DSA authenticates both components of Go histo
     }
   }
   const endpoint = await sdk.generateWebTTYEndpointIdentity();
-  assert.equal(endpoint.suite.id, 3);
+  assert.equal(endpoint.suite.id, 7);
   await assert.rejects(
     sdk.generateWebTTYEndpointIdentity({
       policy: { authentication: "required" },
@@ -157,4 +160,135 @@ test("native import errors never trigger a second verification", async (t) => {
 test("a negative native verification is final", async (t) => {
   interceptMLDSA(t, "verify", 0, () => false);
   await assert.rejects(sdk.parseWebTTYPublicKeyring(JSON.stringify(go)));
+});
+
+test("Go histories require proof of possession from all three independent signers", async () => {
+  const fixture = require("./fixtures/three-signers-go.json");
+  const parse = (data) => sdk.parseWebTTYPublicKeyring(JSON.stringify(data));
+  const ring = await parse(fixture);
+  assert.deepEqual(
+    ring.history[0].signing.map((key) => key.algorithm),
+    [2, 3, 1],
+  );
+  for (const field of ["proof", "secondary_proof", "tertiary_proof"]) {
+    const data = structuredClone(fixture);
+    const entry = data.history[0];
+    const bytes = Buffer.from(entry[field], "base64url");
+    bytes[bytes.length - 1] ^= 1;
+    entry[field] = bytes.toString("base64url");
+    await assert.rejects(parse(data));
+    delete entry[field];
+    await assert.rejects(parse(data));
+  }
+  const relabelled = structuredClone(fixture);
+  relabelled.history[0].signing[1].algorithm = 1;
+  await assert.rejects(parse(relabelled));
+});
+
+test("classical proofs preserve the curve and the digest across PKCS#8 and non-extractable handles", async () => {
+  for (const [signature, width] of [
+    ["ecdsa-p256-sha256", 32],
+    ["ecdsa-p384-sha384", 48],
+  ]) {
+    for (const extractable of [true, false]) {
+      const { publicKey, privateKey, keyId } =
+        await sdk.generateWebTTYSigningIdentity({ signature, extractable });
+      const transcript = {
+        sessionId: "session",
+        serverSigningKeyId: keyId,
+        signatureSuites: [signature],
+      };
+      const server = await sdk.signWebTTYServerProofTranscript(
+        privateKey,
+        transcript,
+      );
+      assert.equal(server.transcriptHash.length, width);
+      assert.deepEqual(
+        server.transcriptHash,
+        await sdk.hashWebTTYServerProofTranscript(transcript),
+      );
+      assert.equal(
+        await sdk.verifyWebTTYServerProofTranscript(
+          publicKey,
+          transcript,
+          server.signature,
+        ),
+        true,
+      );
+      assert.equal(
+        await sdk.verifyWebTTYServerProofTranscript(
+          publicKey,
+          { ...transcript, sessionId: "other" },
+          server.signature,
+        ),
+        false,
+      );
+      const client = await sdk.signWebTTYClientProofTranscript(
+        privateKey,
+        transcript,
+      );
+      assert.equal(client.transcriptHash.length, width);
+      assert.deepEqual(
+        client.transcriptHash,
+        await sdk.hashWebTTYClientProofTranscript(transcript, signature),
+      );
+      assert.equal(
+        await sdk.verifyWebTTYClientProofTranscript(
+          publicKey,
+          transcript,
+          client.signature,
+        ),
+        true,
+      );
+      const wrongCurve = new Uint8Array(width === 32 ? 120 : 91);
+      wrongCurve.set(publicKey.subarray(0, wrongCurve.length));
+      await assert.rejects(
+        sdk.verifyWebTTYClientProofTranscript(
+          wrongCurve,
+          transcript,
+          client.signature,
+        ),
+      );
+    }
+  }
+  await assert.rejects(
+    sdk.generateWebTTYSigningIdentity({ signature: "ecdsa-p521-sha512" }),
+  );
+});
+
+test("P-384 component reuse is refused before signing or accepting a keyring", async () => {
+  const ring = structuredClone(require("./fixtures/three-signers-go.json"));
+  const [hybrid, classical] = ring.history[0].signing;
+  const composite = Buffer.from(hybrid.public, "base64url");
+  const reused = Buffer.from(classical.public, "base64url");
+  reused.set(composite.subarray(-97), reused.length - 97);
+  classical.public = reused.toString("base64url");
+  await assert.rejects(
+    sdk.parseWebTTYPublicKeyring(JSON.stringify(ring)),
+    /must be independent/,
+  );
+  const primary = await sdk.generateWebTTYCompositeSigningIdentity();
+  const signing = await sdk.generateWebTTYSigningIdentity({
+    signature: "ecdsa-p384-sha384",
+  });
+  signing.publicKey.set(
+    primary.publicKey.subarray(-97),
+    signing.publicKey.length - 97,
+  );
+  await assert.rejects(
+    sdk.createWebTTYPublicKeyring("webtty", {
+      signing: primary,
+      secondarySigning: signing,
+      encryption: [
+        await sdk.generateWebTTYE2EIdentity(sdk.webTTYHybridKeyEnvelopeSuite),
+      ],
+      validFrom: new Date(),
+      validUntil: new Date(Date.now() + 3600000),
+    }),
+    /must be independent/,
+  );
+  await assert.rejects(
+    sdk.hashWebTTYClientProofTranscript({}, "unknown"),
+    /Unsupported/,
+  );
 });
