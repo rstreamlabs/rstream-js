@@ -39,20 +39,20 @@ export function TerminalCryptoBadge({
 }) {
   const [open, setOpen] = useState(false);
   const verified = state === "verified" && !!info;
-  const established = verified || state === "closed";
+  const established = verified || (state === "closed" && !!info);
   const sessionId = formatWebTTYCryptoSessionId(info?.payloadKeyId);
   const title = verified
     ? "End-to-end encrypted"
-    : state === "closed"
+    : state === "closed" && established
       ? "Secure session ended"
-      : state === "failed"
+      : state === "failed" || state === "closed"
         ? "Secure session not established"
         : "Secure session starting";
   const body = verified
     ? "This session uses mutual authentication between the browser and the remote device. Terminal input and output are end-to-end encrypted."
-    : state === "closed"
+    : state === "closed" && established
       ? "This session used authenticated end-to-end encryption. Terminal data was protected until the connection closed."
-      : state === "failed"
+      : state === "failed" || state === "closed"
         ? "Authenticated end-to-end encryption was required, but mutual verification did not complete. Review the server identity and authorized client identity, then reconnect."
         : "Mutual authentication is being established before terminal data is opened.";
   return (
@@ -100,6 +100,8 @@ export function TerminalCryptoBadge({
                 <dd className="font-medium text-foreground">{sessionId}</dd>
               </>
             ) : null}
+            <dt className="text-muted-foreground">Server identity</dt>
+            <dd className="font-medium text-foreground">Verified</dd>
             <dt className="text-muted-foreground">Payload</dt>
             <dd className="font-medium text-foreground">
               {info.payloadCipher}, {info.payloadTagBits}-bit tag
@@ -116,7 +118,11 @@ export function TerminalCryptoBadge({
             ) : null}
             <dt className="text-muted-foreground">Authentication</dt>
             <dd className="font-medium text-foreground">
-              Mutual endpoint proof
+              {info.hybridAuthentication === undefined
+                ? "Mutual endpoint proof"
+                : info.hybridAuthentication
+                  ? "Hybrid"
+                  : "Classical"}
             </dd>
             {info.hybridAuthentication !== undefined ? (
               <>

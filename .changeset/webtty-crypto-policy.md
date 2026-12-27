@@ -15,3 +15,5 @@ Protect workspace device and recovery envelopes with X-Wing and verify composite
 Verify composite key histories on browsers without native ML-DSA public key import. Signing keys remain in WebCrypto.
 
 Verify selective rotations and revocations in signed WebTTY histories.
+
+Run independent browser clients against one persistent WebTTY server with the local enrollment example.
