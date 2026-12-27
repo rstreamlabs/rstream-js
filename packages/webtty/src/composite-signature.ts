@@ -9,7 +9,8 @@ import { webTTYSigningKeyID } from "./proof-bytes";
 
 const prefix = utf8("CompositeAlgorithmSignatures2025");
 const label = utf8("COMPSIG-MLDSA65-ECDSA-P384-SHA512");
-const context = utf8("rstream-webtty-v1");
+const webTTYContext = utf8("rstream-webtty-v1");
+const workspaceContext = utf8("rstream-workspace-v2");
 const pq = { name: "ML-DSA-65" };
 const pqSignature = { ...pq, context: new Uint8Array(label) };
 const ec = { name: "ECDSA", namedCurve: "P-384" };
@@ -27,6 +28,10 @@ export interface WebTTYCompositePrivateKey {
   readonly ecdsa: CryptoKey;
   readonly keyId: Uint8Array;
 }
+
+type CompositeIdentity = WebTTYSigningIdentity & {
+  privateKey: WebTTYCompositePrivateKey;
+};
 
 export type WebTTYSigningPrivateKey =
   CryptoKey | Uint8Array | WebTTYCompositePrivateKey;
@@ -60,7 +65,7 @@ async function identity(
   publicKey: Uint8Array,
   mlDSA: CryptoKey,
   ecdsa: CryptoKey,
-): Promise<WebTTYSigningIdentity> {
+): Promise<CompositeIdentity> {
   const keyId = await webTTYSigningKeyID(publicKey);
   return {
     keyId,
@@ -72,7 +77,7 @@ async function identity(
 // Generate non-extractable WebCrypto signing keys unless an explicit export is needed.
 export async function generateWebTTYCompositeSigningIdentity(
   options: { extractable?: boolean } = {},
-): Promise<WebTTYSigningIdentity> {
+): Promise<CompositeIdentity> {
   const extractable = options.extractable ?? false;
   const [first, second] = await Promise.all([
     pair(pq, extractable),
@@ -138,7 +143,7 @@ export async function exportWebTTYCompositeSigningKey(
 export async function importWebTTYCompositeSigningIdentity(
   publicKey: Uint8Array,
   privateKey: Uint8Array,
-): Promise<WebTTYSigningIdentity> {
+): Promise<CompositeIdentity> {
   const pinned = bytes(publicKey);
   if (
     pinned.length !== 2049 ||
@@ -173,10 +178,11 @@ export async function importWebTTYCompositeSigningIdentity(
 async function representative(id: Uint8Array, digest: Uint8Array) {
   if (id.length !== 32 || digest.length !== 32)
     throw new Error("Invalid WebTTY signing key ID or transcript digest");
-  const hash = await globalThis.crypto.subtle.digest(
-    "SHA-512",
-    bytes(concat(id, digest)),
-  );
+  return compositeInput(webTTYContext, concat(id, digest));
+}
+
+async function compositeInput(context: Uint8Array, message: Uint8Array) {
+  const hash = await globalThis.crypto.subtle.digest("SHA-512", bytes(message));
   return bytes(
     concat(
       prefix,
@@ -192,7 +198,23 @@ export async function signComposite(
   key: WebTTYCompositePrivateKey,
   digest: Uint8Array,
 ) {
-  const input = await representative(key.keyId, digest);
+  return signInput(key, await representative(key.keyId, digest));
+}
+
+export async function signWorkspace(
+  key: WebTTYCompositePrivateKey,
+  canonicalPayload: Uint8Array,
+) {
+  return signInput(
+    key,
+    await compositeInput(workspaceContext, canonicalPayload),
+  );
+}
+
+async function signInput(
+  key: WebTTYCompositePrivateKey,
+  input: Uint8Array<ArrayBuffer>,
+) {
   const [first, second] = await Promise.all([
     globalThis.crypto.subtle.sign(pqSignature, key.mlDSA, input),
     globalThis.crypto.subtle.sign(ecSignature, key.ecdsa, input),
@@ -210,6 +232,27 @@ export async function verifyComposite(
   digest: Uint8Array,
   signature: Uint8Array,
 ) {
+  const id = await webTTYSigningKeyID(publicKey);
+  return verifyInput(publicKey, await representative(id, digest), signature);
+}
+
+export async function verifyWorkspace(
+  publicKey: Uint8Array,
+  canonicalPayload: Uint8Array,
+  signature: Uint8Array,
+) {
+  return verifyInput(
+    publicKey,
+    await compositeInput(workspaceContext, canonicalPayload),
+    signature,
+  );
+}
+
+async function verifyInput(
+  publicKey: Uint8Array,
+  input: Uint8Array<ArrayBuffer>,
+  signature: Uint8Array,
+) {
   if (
     publicKey.length !== 2049 ||
     publicKey[pqPublicSize] !== 4 ||
@@ -223,11 +266,9 @@ export async function verifyComposite(
   const second = bytes(
     webCryptoECDSADERToRawSignature(signature.subarray(pqSignatureSize), 48),
   );
-  const id = await webTTYSigningKeyID(publicKey);
-  const [mlDSA, ecdsa, input] = await Promise.all([
+  const [mlDSA, ecdsa] = await Promise.all([
     globalThis.crypto.subtle.importKey("spki", pqBytes, pq, false, ["verify"]),
     globalThis.crypto.subtle.importKey("raw", ecBytes, ec, false, ["verify"]),
-    representative(id, digest),
   ]);
   return (
     (await globalThis.crypto.subtle.verify(

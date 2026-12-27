@@ -184,6 +184,15 @@ Browser integrations can also use workspace-managed trust. Supply
 [browser setup guide](https://rstream.io/docs/webtty/sdk-browser#resolve-registered-servers-server-side)
 describes the trust boundary.
 
+For Workspace Protection v2, `workspaceProtectionV2` exposes separate
+operations for device approval and recovery. Each recipient has its own
+X-Wing key. Bind the envelope to the workspace ID, recipient kind,
+recipient key ID and keyset fingerprint. Verify the workspace signature
+on the approval and check the active device before opening the envelope.
+A service credential can authorize access to a terminal without receiving
+the workspace private keys. Keep recovery material offline and separate
+from the encrypted envelope.
+
 Node.js applications that run beside the rstream CLI can load a named encryption
 recipient from the default local trust store. Configure the pinned server proof
 key and the client's signing identity separately.
