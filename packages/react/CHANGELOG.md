@@ -1,5 +1,13 @@
 # @rstreamlabs/react
 
+## 2.1.8
+
+### Patch Changes
+
+- Updated dependencies [10da636]
+  - @rstreamlabs/rstream@3.14.0
+  - @rstreamlabs/tunnels@4.3.0
+
 ## 2.1.7
 
 ### Patch Changes
