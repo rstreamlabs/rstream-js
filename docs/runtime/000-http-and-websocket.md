@@ -90,6 +90,29 @@ Use the [required caller credential](https://rstream.io/docs/tunnels/http-tunnel
 for a protected endpoint. For a private CA, configure the HTTP client's trust
 and use the printed hostname. Stop the server with Ctrl+C.
 
+## Share the HTTP example with a guest
+
+For a reviewer without an rstream account, use a project with guest access
+enabled. In the example above, replace the `createTunnel` call with this
+one. Check the installed runtime and the Engine capability before opening
+the tunnel. Keep the application offline if either check fails.
+
+```js
+if (!control.serverDetails()?.guestMethods?.includes("email")) {
+  throw new Error("Email guest access is unavailable on this connection.");
+}
+const tunnel = await control.createTunnel({
+  protocol: "http",
+  httpVersion: "http/1.1",
+  publish: true,
+  auth: { guest: { emails: ["camille@example.org"] } },
+});
+```
+
+Open the printed HTTPS address and enter the one-time code sent to the
+reviewer's mailbox. Access covers the whole application. To end the
+preview, stop the server with Ctrl+C.
+
 ## Run the checkout programs
 
 Follow the [source build](../000-building-from-source.md) for the runtime

@@ -10,7 +10,18 @@ export type TunnelProtocol =
 export type TLSMode = "passthrough" | "terminated";
 export type HTTPVersion = "http/1.1" | "h2" | "h2c" | "h3";
 
+export interface GuestAccess {
+  emails?: string[];
+  emailDomains?: string[];
+  googleWorkspace?: string;
+  githubOrg?: string;
+  microsoftTenant?: string;
+  password?: string;
+  until?: string;
+}
+
 export interface TunnelAuthOptions {
+  guest?: GuestAccess;
   token?: boolean;
   rstream?: boolean;
   challenge?: boolean;
@@ -26,6 +37,7 @@ export interface HTTPCORSOptions {
 }
 
 export interface TunnelProperties {
+  guestAuth?: string;
   httpCors?: HTTPCORSOptions;
   allowCrossRegionRouting?: boolean;
   id?: string;
@@ -56,7 +68,7 @@ export interface TunnelProperties {
 
 export interface CreateTunnelOptions extends Omit<
   TunnelProperties,
-  "creationDate" | "datagramGuaranteedDelivery" | "host" | "id"
+  "guestAuth" | "creationDate" | "datagramGuaranteedDelivery" | "host" | "id"
 > {
   auth?: TunnelAuthOptions;
 }
@@ -100,6 +112,7 @@ export interface BytestreamTunnel extends Tunnel {
 }
 
 export interface ServerDetails {
+  guestMethods?: string[];
   agent?: string;
   channel?: string;
   version?: string;

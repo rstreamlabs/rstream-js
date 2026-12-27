@@ -44,3 +44,28 @@ test("client listing is optional on legacy credentials but explicit client scope
   ] } };
   assert.deepEqual(authTokenResourcesSchema.parse(resource), resource);
 });
+
+test("guest bounds are explicit, exclusive and never carry a password", () => {
+  const check = (guests) =>
+    authTokenResourcesSchema.safeParse({
+      tunnels: {
+        projects: ["p"],
+        scopes: {
+          tunnels: { create: { filters: { guest_auth: "email" }, guests } },
+        },
+      },
+    }).success;
+  assert.equal(check({ emails: ["demo@example.org"] }), true);
+  assert.equal(check({ githubOrg: "design-team" }), true);
+  for (const invalid of [
+    {},
+    { githubOrg: "design--team" },
+    { emails: [] },
+    { emails: ["a".repeat(65) + "@example.org"] },
+    { githubOrg: "design-team", until: "2099-12-01T10:00Z" },
+    { emails: ["demo@example.org"], githubOrg: "team" },
+    { password: "secret" },
+    { emailDomains: ["*.org"] },
+  ])
+    assert.equal(check(invalid), false);
+});

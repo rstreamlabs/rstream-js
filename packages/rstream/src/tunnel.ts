@@ -46,6 +46,16 @@ export const tunnelSchema = z.object({
   upstream_tls: z.boolean().optional(),
   datagram_guaranteed_delivery: z.boolean().optional(),
   token_auth: z.boolean().optional(),
+  guest_auth: z
+    .enum([
+      "none",
+      "email",
+      "google_workspace",
+      "github_org",
+      "microsoft_tenant",
+      "password",
+    ])
+    .optional(),
   rstream_auth: z.boolean().optional(),
   challenge_mode: z.boolean().optional(),
 });

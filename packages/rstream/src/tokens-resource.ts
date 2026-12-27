@@ -1,5 +1,6 @@
 // See LICENSE file in the project root for license information.
 
+import { authTokenTunnelsScopesSchema } from "./auth-token";
 import { authTokenResourcesSchema } from "./auth-token";
 import { clientCredentialsSchema } from "./auth";
 import { clientSchema } from "./client";
@@ -34,7 +35,7 @@ const engineGrantSchema = z
     listTunnels: z
       .union([z.boolean(), z.array(tunnelSchema.keyof()).min(1)])
       .optional(),
-    createTunnels: z.boolean().optional(),
+    createTunnels: authTokenTunnelsScopesSchema.shape.create,
     connectStreams: z.boolean().optional(),
     expiresInSeconds: z.number().int().min(1).max(3600).default(60),
   })
@@ -87,7 +88,7 @@ export class RstreamTokensResource {
           clients: { list: listScope(listClients) },
           tunnels: {
             list: listScope(listTunnels),
-            ...(createTunnels ? { create: true } : {}),
+            ...(createTunnels ? { create: createTunnels } : {}),
             ...(connectStreams ? { connect: true } : {}),
           },
         },
