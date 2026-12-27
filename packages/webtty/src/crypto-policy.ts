@@ -24,6 +24,30 @@ export interface WebTTYCryptoSuite {
 
 export const webTTYCryptoSuites: readonly WebTTYCryptoSuite[] = Object.freeze([
   Object.freeze({
+    id: 4,
+    keyEnvelope: webTTYHybridKeyEnvelopeSuite,
+    signature: "mldsa65-ecdsa-p384-sha512",
+    payload: "aes-256-gcm",
+    hybridKeyExchange: true,
+    hybridAuthentication: true,
+  }),
+  Object.freeze({
+    id: 5,
+    keyEnvelope: "hpke-x25519-hkdf-sha256-aes-256-gcm",
+    signature: "mldsa65-ecdsa-p384-sha512",
+    payload: "aes-256-gcm",
+    hybridKeyExchange: false,
+    hybridAuthentication: true,
+  }),
+  Object.freeze({
+    id: 6,
+    keyEnvelope: "p256-hkdf-sha256-aes-256-gcm-random-nonce",
+    signature: "mldsa65-ecdsa-p384-sha512",
+    payload: "aes-256-gcm-random-nonce",
+    hybridKeyExchange: false,
+    hybridAuthentication: true,
+  }),
+  Object.freeze({
     id: 3,
     keyEnvelope: webTTYHybridKeyEnvelopeSuite,
     signature: "ecdsa-p256-sha256",

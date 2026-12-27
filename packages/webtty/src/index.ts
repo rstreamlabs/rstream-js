@@ -1,6 +1,11 @@
 // See LICENSE file in the project root for license information.
 
 export * from "./auth-proof";
+export { generateWebTTYCompositeSigningIdentity } from "./composite-signature";
+export { importWebTTYCompositeSigningIdentity } from "./composite-signature";
+export { exportWebTTYCompositeSigningKey } from "./composite-signature";
+export type { WebTTYCompositePrivateKey } from "./composite-signature";
+export type { WebTTYSigningPrivateKey } from "./composite-signature";
 export * from "./crypto-policy";
 export * from "./e2e-crypto";
 export { webTTYHybridKeyEnvelopeSuite } from "./hybrid-profile";

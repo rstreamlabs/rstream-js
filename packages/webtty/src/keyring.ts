@@ -36,6 +36,7 @@ export interface WebTTYKeyGeneration {
   readonly encryption: readonly WebTTYGenerationKey[];
   readonly signing: readonly WebTTYGenerationKey[];
   readonly proof?: string;
+  readonly secondary_proof?: string;
   readonly authorization?: string;
 }
 
@@ -106,6 +107,7 @@ function generation(value: unknown): value is WebTTYKeyGeneration {
       "encryption",
       "signing",
       "proof",
+      "secondary_proof",
       "authorization",
     ]) &&
     integer(value.generation, 128) &&
@@ -115,6 +117,7 @@ function generation(value: unknown): value is WebTTYKeyGeneration {
     typeof value.revoked === "boolean" &&
     keyList(value.encryption) &&
     keyList(value.signing) &&
+    (value.secondary_proof === undefined || material(value.secondary_proof)) &&
     (value.proof === undefined || material(value.proof)) &&
     (value.authorization === undefined || material(value.authorization))
   );
@@ -162,7 +165,7 @@ function generationDigest(
 }
 
 function generationTranscript(
-  purpose: "possession" | "transition",
+  purpose: "possession" | "secondary-possession" | "transition",
   digest: Uint8Array,
 ) {
   return concat(
@@ -175,8 +178,11 @@ async function verifyKeys(g: WebTTYKeyGeneration, seen: Set<string>) {
   const signer = g.signing[0];
   if (
     !signer ||
-    g.signing.length !== 1 ||
-    signer.algorithm !== 1 ||
+    g.signing.length > 2 ||
+    signer.algorithm !== (decode(signer.public).length === 2049 ? 2 : 1) ||
+    (g.signing.length === 2 &&
+      (signer.algorithm !== 2 || g.signing[1]?.algorithm !== 1)) ||
+    (g.signing.length === 2) !== (g.secondary_proof !== undefined) ||
     signer.id !== encode(await webTTYSigningKeyID(decode(signer.public))) ||
     g.encryption.length === 0 ||
     new Set(g.encryption.map((k) => k.algorithm)).size !== g.encryption.length
@@ -246,6 +252,7 @@ async function verifyRevision(
       g.not_after !== 0 ||
       g.encryption.length ||
       g.signing.length ||
+      g.secondary_proof !== undefined ||
       g.proof !== undefined
     )
       invalid();
@@ -253,6 +260,21 @@ async function verifyRevision(
   }
   if (g.not_after <= g.not_before || !g.proof) invalid();
   const signer = await verifyKeys(g, seen);
+  const secondary = g.signing[1];
+  if (secondary) {
+    const publicKey = decode(secondary.public);
+    if (
+      publicKey.byteLength === 2049 ||
+      secondary.id !== encode(await webTTYSigningKeyID(publicKey)) ||
+      !g.secondary_proof ||
+      !(await verifyWebTTYProofTranscript(
+        publicKey,
+        generationTranscript("secondary-possession", digest),
+        decode(g.secondary_proof),
+      ))
+    )
+      invalid();
+  }
   if (
     !(await verifyWebTTYProofTranscript(
       signer,
@@ -375,13 +397,14 @@ export async function acceptWebTTYKeyringUpdate(
 export interface WebTTYKeyringRevision {
   encryption: readonly WebTTYE2EIdentity[];
   signing: WebTTYSigningIdentity;
+  secondarySigning?: WebTTYSigningIdentity;
   validFrom: Date;
   validUntil: Date;
 }
 
 export interface WebTTYKeyringAuthorization {
   keyring: WebTTYPublicKeyring;
-  privateKey: CryptoKey | Uint8Array;
+  privateKey: WebTTYSigningIdentity["privateKey"];
 }
 
 function encryptionAlgorithm(key: WebTTYE2EIdentity) {
@@ -398,8 +421,8 @@ function encryptionAlgorithm(key: WebTTYE2EIdentity) {
 }
 
 async function generationProof(
-  key: CryptoKey | Uint8Array,
-  purpose: "possession" | "transition",
+  key: WebTTYSigningIdentity["privateKey"],
+  purpose: "possession" | "secondary-possession" | "transition",
   digest: Uint8Array,
 ) {
   const transcript = generationTranscript(purpose, digest);
@@ -436,10 +459,19 @@ async function issueGeneration(
     signing: revision
       ? [
           {
-            algorithm: 1,
+            algorithm: revision.signing.publicKey.length === 2049 ? 2 : 1,
             id: encode(revision.signing.keyId),
             public: encode(revision.signing.publicKey),
           },
+          ...(revision.secondarySigning
+            ? [
+                {
+                  algorithm: 1,
+                  id: encode(revision.secondarySigning.keyId),
+                  public: encode(revision.secondarySigning.publicKey),
+                },
+              ]
+            : []),
         ]
       : [],
   };
@@ -466,6 +498,13 @@ async function issueGeneration(
   const proof = revision
     ? await generationProof(revision.signing.privateKey, "possession", digest)
     : undefined;
+  const secondaryProof = revision?.secondarySigning
+    ? await generationProof(
+        revision.secondarySigning.privateKey,
+        "secondary-possession",
+        digest,
+      )
+    : undefined;
   const authorization = authority
     ? await generationProof(authority.privateKey, "transition", digest)
     : undefined;
@@ -473,7 +512,10 @@ async function issueGeneration(
     version: 2,
     usage,
     id,
-    history: [...(previous?.history ?? []), { ...g, proof, authorization }],
+    history: [
+      ...(previous?.history ?? []),
+      { ...g, proof, secondary_proof: secondaryProof, authorization },
+    ],
   });
   if (previous) await acceptWebTTYKeyringUpdate(previous, data, at);
   else await parseWebTTYPublicKeyring(data);

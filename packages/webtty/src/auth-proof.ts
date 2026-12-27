@@ -5,6 +5,9 @@ import { be32 } from "./proof-codec";
 import { concat } from "./proof-codec";
 import { lengthPrefixed } from "./proof-codec";
 import { sha256 } from "./proof-codec";
+import type { WebTTYSigningPrivateKey } from "./composite-signature";
+import { webTTYSigningKeyID } from "./proof-bytes";
+export { webTTYSigningKeyID } from "./proof-bytes";
 import { signWebTTYProofTranscript } from "./proof-codec";
 import { utf8 } from "./proof-codec";
 import { verifyWebTTYProofTranscript } from "./proof-codec";
@@ -13,9 +16,9 @@ import type { WebTTYPayloadCipherSuite } from "./webtty";
 
 const clientAuthTranscriptDomain = "rstream-webtty-client-auth-v1";
 const serverAuthTranscriptDomain = "rstream-webtty-server-auth-v1";
-const signingKeyIDDomain = "rstream-webtty-signing-key-id-v1";
 
-export type WebTTYSignatureSuite = "ecdsa-p256-sha256";
+export type WebTTYSignatureSuite =
+  "ecdsa-p256-sha256" | "mldsa65-ecdsa-p384-sha512";
 export type WebTTYAuthRequirement = "none" | "client-proof";
 
 export interface WebTTYClientProofTranscript {
@@ -60,7 +63,7 @@ export interface WebTTYServerProofTranscript {
 
 export interface WebTTYSigningIdentity {
   keyId: Uint8Array;
-  privateKey: CryptoKey | Uint8Array;
+  privateKey: WebTTYSigningPrivateKey;
   publicKey: Uint8Array;
 }
 
@@ -135,14 +138,8 @@ export async function generateWebTTYSigningIdentity(): Promise<WebTTYSigningIden
   };
 }
 
-export async function webTTYSigningKeyID(
-  publicKey: Uint8Array,
-): Promise<Uint8Array> {
-  return sha256(concat(utf8(signingKeyIDDomain), publicKey));
-}
-
 export async function signWebTTYClientProofTranscript(
-  privateKey: CryptoKey | Uint8Array,
+  privateKey: WebTTYSigningPrivateKey,
   transcript: WebTTYClientProofTranscript,
 ): Promise<WebTTYProofSignature> {
   const transcriptBytes = webTTYClientProofTranscriptBytes(transcript);
@@ -166,7 +163,7 @@ export async function verifyWebTTYClientProofTranscript(
 }
 
 export async function signWebTTYServerProofTranscript(
-  privateKey: CryptoKey | Uint8Array,
+  privateKey: WebTTYSigningPrivateKey,
   transcript: WebTTYServerProofTranscript,
 ): Promise<WebTTYProofSignature> {
   const transcriptBytes = webTTYServerProofTranscriptBytes(transcript);
@@ -268,6 +265,7 @@ function keyEnvelopeSuiteCode(
 }
 
 function signatureSuiteCode(value: WebTTYSignatureSuite | undefined): number {
+  if (value === "mldsa65-ecdsa-p384-sha512") return 2;
   if (value === "ecdsa-p256-sha256" || value === undefined) return 1;
   return 0;
 }

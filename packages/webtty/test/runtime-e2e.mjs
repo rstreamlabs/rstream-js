@@ -1,6 +1,7 @@
 // See LICENSE file in the project root for license information.
 
 import { webTTYFIPSCompatibleKeyEnvelopeSuite } from "../dist/index.mjs";
+import { importWebTTYCompositeSigningIdentity } from "../dist/index.mjs";
 import { webTTYHybridKeyEnvelopeSuite } from "../dist/index.mjs";
 import { createWebTTYE2EClientPayloadCrypto } from "../dist/index.mjs";
 import { createWebTTYE2EClientPayloadCryptoFromLocalTrust } from "../dist/node.mjs";
@@ -72,7 +73,10 @@ async function createRuntimeEndpointIdentity() {
   const p256 =
     doc.crypto_suite ===
     "webtty-endpoint-p256-hkdf-sha256-aes-256-gcm-random-nonce-ecdsa-p256-v1";
-  const hybrid = doc.crypto_suite === "webtty-endpoint-xwing-ecdsa-p256-v1";
+  const composite =
+    doc.crypto_suite === "webtty-endpoint-xwing-mldsa65-ecdsa-p384-sha512-v1";
+  const hybrid =
+    composite || doc.crypto_suite === "webtty-endpoint-xwing-ecdsa-p256-v1";
   assert.ok(
     p256 ||
       hybrid ||
@@ -85,11 +89,16 @@ async function createRuntimeEndpointIdentity() {
       : hybrid
         ? webTTYHybridKeyEnvelopeSuite
         : undefined,
-    signing: {
-      keyId: base64URLDecode(doc.signing_key_id),
-      privateKey: base64URLDecode(doc.signing_private_key),
-      publicKey: base64URLDecode(doc.signing_public_key),
-    },
+    signing: composite
+      ? await importWebTTYCompositeSigningIdentity(
+          base64URLDecode(doc.signing_public_key),
+          base64URLDecode(doc.signing_private_key),
+        )
+      : {
+          keyId: base64URLDecode(doc.signing_key_id),
+          privateKey: base64URLDecode(doc.signing_private_key),
+          publicKey: base64URLDecode(doc.signing_public_key),
+        },
   };
 }
 

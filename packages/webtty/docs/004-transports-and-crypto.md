@@ -221,8 +221,8 @@ function hybridPayload(server: WebTTYExpectedServerIdentity) {
 
 X-Wing combines ML-KEM-768 and X25519 for HPKE key wrapping. The 1216-byte
 public key and the 1120-byte encapsulation belong to the same suite. The
-session still uses AES-256-GCM for terminal data and ECDSA P-256 for endpoint
-proofs. All recipients of one session key must use the same envelope suite.
+session uses AES-256-GCM for terminal data. Choose the endpoint signing
+key separately. All recipients of one session key must use the same envelope suite.
 The client rejects a different advertised suite or a mixed recipient list.
 The example wraps the key for the server only. To let an operator replay a
 recording, include the authorized operator's X-Wing public key as a second
@@ -232,6 +232,23 @@ Use `generateWebTTYE2EIdentity(webTTYHybridKeyEnvelopeSuite)` for a new
 encryption recipient. Store the suite with the private seed and retain the
 original recipient identity for replay. Calling the helper without a suite
 continues to create an X25519 identity.
+
+### Composite endpoint authentication
+
+Generate a signing identity separately from the encryption recipient.
+Keep its private handles on the device. Share the public signing key and
+its ID with the peer over the same trusted channel as the encryption key.
+
+```ts
+import { generateWebTTYCompositeSigningIdentity } from "@rstreamlabs/webtty";
+
+const signing = await generateWebTTYCompositeSigningIdentity();
+```
+
+Both peers must support ML-DSA-65 and ECDSA P-384. WebCrypto generates
+non-extractable signing keys by default. The operation rejects when either
+algorithm is unavailable. Decide which capabilities to offer before opening
+the connection. Never retry a failed proof with another identity.
 
 ### Key exchange and authentication policies
 

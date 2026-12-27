@@ -13,6 +13,8 @@ import { WebTTYFrameDecoder } from "./transport-frames";
 import { getErrorMessage } from "./transport-diagnostics";
 import { redactEndpointCredentials } from "./transport-diagnostics";
 import * as WebTTYProto from "../.generated/protobuf/webtty";
+import { webTTYSigningKeyID } from "./auth-proof";
+import type { WebTTYSignatureSuite } from "./auth-proof";
 import type { WebTTYSigningIdentity } from "./auth-proof";
 import { copyManagedSessionConfig } from "./managed";
 import { managedSessionIdentity } from "./managed";
@@ -661,14 +663,25 @@ function proofSuitesFromClientConfig(config: ResolvedWebTTYClientConfig): {
 
 function signatureSuiteFromProto(
   suite: WebTTYProto.rstream.webtty.protobuf.SignatureSuite | null | undefined,
-): "ecdsa-p256-sha256" | undefined {
+): WebTTYSignatureSuite | undefined {
   switch (suite) {
     case WebTTYProto.rstream.webtty.protobuf.SignatureSuite
       .SIGNATURE_SUITE_ECDSA_P256_SHA256:
       return "ecdsa-p256-sha256";
+    case WebTTYProto.rstream.webtty.protobuf.SignatureSuite
+      .SIGNATURE_SUITE_MLDSA65_ECDSA_P384_SHA512:
+      return "mldsa65-ecdsa-p384-sha512";
     default:
       return undefined;
   }
+}
+
+function signatureSuiteForKey(publicKey: Uint8Array) {
+  return publicKey.byteLength === 2049
+    ? WebTTYProto.rstream.webtty.protobuf.SignatureSuite
+        .SIGNATURE_SUITE_MLDSA65_ECDSA_P384_SHA512
+    : WebTTYProto.rstream.webtty.protobuf.SignatureSuite
+        .SIGNATURE_SUITE_ECDSA_P256_SHA256;
 }
 
 function authRequirementFromProto(
@@ -1754,6 +1767,17 @@ export class WebTTY {
     );
     const signatureSuite = signatureSuiteFromProto(proof.signatureSuite);
     if (
+      serverHello.protocolVersion !==
+        WebTTYProto.rstream.webtty.protobuf.ProtocolVersion
+          .PROTOCOL_VERSION_WEBTTY_1 ||
+      serverHello.sessionNonce?.length !== 32 ||
+      authRequirementFromProto(serverHello.authRequirement) === undefined ||
+      proof.signatureSuite !==
+        signatureSuiteForKey(expected.signingPublicKey) ||
+      !bytesEqual(
+        expected.signingKeyId,
+        await webTTYSigningKeyID(expected.signingPublicKey),
+      ) ||
       serverHello.keyEnvelopeSuites?.length !== 1 ||
       serverHello.payloadSuites?.length !== 1 ||
       serverHello.signatureSuites?.length !== 1 ||
@@ -1830,6 +1854,10 @@ export class WebTTY {
     if (serverIdentity === undefined || serverIdentity === null) {
       throw new Error("WebTTY server hello is missing server identity.");
     }
+    if (
+      serverIdentity.signatureSuite !== signatureSuiteForKey(signing.publicKey)
+    )
+      throw new Error("WebTTY endpoint signature suites do not match.");
     const clientPrincipalId = trimOptional(this.clientConfig.clientPrincipalId);
     const clientCredential = this.clientConfig.clientCredential;
     const proofSuites = proofSuitesFromGrant(open.sessionKeyGrant);
@@ -1872,9 +1900,7 @@ export class WebTTY {
       issuedAt: transcript.issuedAt,
       principalId: stringValue(clientPrincipalId),
       signature: proof.signature,
-      signatureSuite:
-        WebTTYProto.rstream.webtty.protobuf.SignatureSuite
-          .SIGNATURE_SUITE_ECDSA_P256_SHA256,
+      signatureSuite: signatureSuiteForKey(signing.publicKey),
       signingKeyId: signing.keyId,
       signingPublicKey: signing.publicKey,
       transcriptHash: proof.transcriptHash,
@@ -1936,9 +1962,7 @@ export class WebTTY {
       issuedAt: transcript.issuedAt,
       principalId: stringValue(clientPrincipalId),
       signature: proof.signature,
-      signatureSuite:
-        WebTTYProto.rstream.webtty.protobuf.SignatureSuite
-          .SIGNATURE_SUITE_ECDSA_P256_SHA256,
+      signatureSuite: signatureSuiteForKey(signing.publicKey),
       signingKeyId: signing.keyId,
       signingPublicKey: signing.publicKey,
       transcriptHash: proof.transcriptHash,

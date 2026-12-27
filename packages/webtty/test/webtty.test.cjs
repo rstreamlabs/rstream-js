@@ -2043,8 +2043,8 @@ async function checkServerProof(suite, offer, error) {
     const encryptionKeyId = encoder.encode("server-encryption-key-id");
     const algorithm = suite === 4 ? webtty.webTTYHybridKeyEnvelopeSuite : "hpke-x25519-hkdf-sha256-aes-256-gcm";
     const { publicKey: encryptionPublicKey } = await generateWebTTYE2EIdentity(algorithm);
-    const signingKeyId = encoder.encode("server-signing-key-id");
-    const sessionNonce = encoder.encode("nonce-1");
+    const signingKeyId = await webtty.webTTYSigningKeyID(signingPublicKey);
+    const sessionNonce = new Uint8Array(32).fill(0x4e);
     const transcript = {
       authRequirement: "client-proof",
       keyEnvelopeSuites: [algorithm],
