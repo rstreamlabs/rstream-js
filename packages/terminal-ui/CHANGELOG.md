@@ -1,5 +1,19 @@
 # @rstreamlabs/terminal-ui
 
+## 0.2.0
+
+### Minor Changes
+
+- 204cfa2: Show the verified WebTTY key exchange and endpoint signature separately for each terminal tab. Accept keyrings and per-session crypto policies.
+
+  Identify verified servers and distinguish classical and hybrid mutual authentication on the session card.
+
+### Patch Changes
+
+- Updated dependencies [12dc57a]
+- Updated dependencies [9227f36]
+  - @rstreamlabs/webtty@1.13.0
+
 ## 0.1.4
 
 ### Patch Changes
