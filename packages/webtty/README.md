@@ -22,10 +22,11 @@ terminal or [Terminal UI](https://github.com/rstreamlabs/rstream-js/blob/main/pa
 
 ## Examples
 
-| Example                                                                                                               | What it shows                                                              |
-| --------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
-| [Remote command](https://github.com/rstreamlabs/rstream-js/tree/main/packages/webtty/examples/remote-command)         | Run and observe a permitted command against an authorized WebTTY endpoint. |
-| [Filesystem sidecar](https://github.com/rstreamlabs/rstream-js/tree/main/packages/webtty/examples/filesystem-sidecar) | List and read files through the authorized sidecar.                        |
+| Example                                                                                                               | What it shows                                                                   |
+| --------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| [Persistent server](https://github.com/rstreamlabs/rstream-js/tree/main/packages/webtty/examples/persistent-server)   | Connect two independent browsers to one server and compare the verified suites. |
+| [Remote command](https://github.com/rstreamlabs/rstream-js/tree/main/packages/webtty/examples/remote-command)         | Run and observe a permitted command against an authorized WebTTY endpoint.      |
+| [Filesystem sidecar](https://github.com/rstreamlabs/rstream-js/tree/main/packages/webtty/examples/filesystem-sidecar) | List and read files through the authorized sidecar.                             |
 
 For workspace checks and package maintenance, follow
 [Contributing](https://github.com/rstreamlabs/rstream-js/blob/main/CONTRIBUTING.md)

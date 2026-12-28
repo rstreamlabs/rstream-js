@@ -1,17 +1,30 @@
 // See LICENSE file in the project root for license information.
 
 import * as WebTTYProto from "../.generated/protobuf/webtty";
+import { proofHash } from "./proof-codec";
+import { be32 } from "./proof-codec";
+import { concat } from "./proof-codec";
+import { lengthPrefixed } from "./proof-codec";
+import { sha256 } from "./proof-codec";
+import type { WebTTYSigningPrivateKey } from "./composite-signature";
+import { webTTYSigningKeyID } from "./proof-bytes";
+export { webTTYSigningKeyID } from "./proof-bytes";
+import { signWebTTYProofTranscript } from "./proof-codec";
+import { utf8 } from "./proof-codec";
+import { verifyWebTTYProofTranscript } from "./proof-codec";
 import type { WebTTYKeyEnvelopeSuite } from "./webtty";
 import type { WebTTYPayloadCipherSuite } from "./webtty";
 
 const clientAuthTranscriptDomain = "rstream-webtty-client-auth-v1";
 const serverAuthTranscriptDomain = "rstream-webtty-server-auth-v1";
-const signingKeyIDDomain = "rstream-webtty-signing-key-id-v1";
 
-export type WebTTYSignatureSuite = "ecdsa-p256-sha256";
+export type WebTTYSignatureSuite =
+  "ecdsa-p256-sha256" | "ecdsa-p384-sha384" | "mldsa65-ecdsa-p384-sha512";
 export type WebTTYAuthRequirement = "none" | "client-proof";
 
 export interface WebTTYClientProofTranscript {
+  clientDeviceId?: string;
+  clientBrowserId?: string;
   attachGrantHash?: Uint8Array;
   authRequirement?: WebTTYAuthRequirement;
   clientCredentialHash?: Uint8Array;
@@ -23,7 +36,8 @@ export interface WebTTYClientProofTranscript {
   keyEnvelopeSuite?: WebTTYKeyEnvelopeSuite;
   payloadSuite?: WebTTYPayloadCipherSuite;
   projectId?: string;
-  protocolVersion?: "webtty-1";
+  protocolVersion?: "webtty-1" | "webtty-2";
+  negotiationHash?: Uint8Array;
   requestedRole?: string;
   serverEncryptionKeyId?: Uint8Array;
   serverId?: string;
@@ -40,7 +54,8 @@ export interface WebTTYServerProofTranscript {
   keyEnvelopeSuites?: WebTTYKeyEnvelopeSuite[];
   payloadSuites?: WebTTYPayloadCipherSuite[];
   projectId?: string;
-  protocolVersion?: "webtty-1";
+  protocolVersion?: "webtty-1" | "webtty-2";
+  negotiationHash?: Uint8Array;
   serverEncryptionKeyId?: Uint8Array;
   serverId?: string;
   serverNonce?: Uint8Array;
@@ -53,7 +68,7 @@ export interface WebTTYServerProofTranscript {
 
 export interface WebTTYSigningIdentity {
   keyId: Uint8Array;
-  privateKey: CryptoKey | Uint8Array;
+  privateKey: WebTTYSigningPrivateKey;
   publicKey: Uint8Array;
 }
 
@@ -88,13 +103,26 @@ export function webTTYClientProofTranscriptBytes(
     lengthPrefixed(transcript.clientCredentialHash),
     lengthPrefixedString(transcript.issuedAt),
     lengthPrefixedString(transcript.expiresAt),
+    ...(transcript.protocolVersion === "webtty-2"
+      ? [
+          lengthPrefixed(transcript.negotiationHash),
+          lengthPrefixedString(transcript.clientDeviceId),
+          lengthPrefixedString(transcript.clientBrowserId),
+        ]
+      : []),
   );
 }
 
 export async function hashWebTTYClientProofTranscript(
   transcript: WebTTYClientProofTranscript,
+  signature?: WebTTYSignatureSuite,
 ): Promise<Uint8Array> {
-  return sha256(webTTYClientProofTranscriptBytes(transcript));
+  if (signatureSuiteCode(signature) === 0)
+    throw new Error("Unsupported WebTTY signature suite.");
+  return proofHash(
+    webTTYClientProofTranscriptBytes(transcript),
+    signature === "ecdsa-p384-sha384",
+  );
 }
 
 export async function hashWebTTYClientCredential(
@@ -109,18 +137,31 @@ export async function hashWebTTYAttachGrant(
   return sha256(grant ?? new Uint8Array());
 }
 
-export async function generateWebTTYSigningIdentity(): Promise<WebTTYSigningIdentity> {
+export async function generateWebTTYSigningIdentity(
+  options: {
+    extractable?: boolean;
+    signature?: "ecdsa-p256-sha256" | "ecdsa-p384-sha384";
+  } = {},
+): Promise<WebTTYSigningIdentity> {
+  const signature = options.signature ?? "ecdsa-p256-sha256";
+  if (signature !== "ecdsa-p256-sha256" && signature !== "ecdsa-p384-sha384")
+    throw new Error("Unsupported WebTTY signing algorithm.");
   const pair = await globalThis.crypto.subtle.generateKey(
-    { name: "ECDSA", namedCurve: "P-256" },
-    true,
+    {
+      name: "ECDSA",
+      namedCurve: signature === "ecdsa-p384-sha384" ? "P-384" : "P-256",
+    },
+    options.extractable ?? true,
     ["sign", "verify"],
   );
   const publicKey = new Uint8Array(
     await globalThis.crypto.subtle.exportKey("spki", pair.publicKey),
   );
-  const privateKey = new Uint8Array(
-    await globalThis.crypto.subtle.exportKey("pkcs8", pair.privateKey),
-  );
+  const privateKey = pair.privateKey.extractable
+    ? new Uint8Array(
+        await globalThis.crypto.subtle.exportKey("pkcs8", pair.privateKey),
+      )
+    : pair.privateKey;
   return {
     keyId: await webTTYSigningKeyID(publicKey),
     privateKey,
@@ -128,22 +169,12 @@ export async function generateWebTTYSigningIdentity(): Promise<WebTTYSigningIden
   };
 }
 
-export async function webTTYSigningKeyID(
-  publicKey: Uint8Array,
-): Promise<Uint8Array> {
-  return sha256(concat(utf8(signingKeyIDDomain), publicKey));
-}
-
 export async function signWebTTYClientProofTranscript(
-  privateKey: CryptoKey | Uint8Array,
+  privateKey: WebTTYSigningPrivateKey,
   transcript: WebTTYClientProofTranscript,
 ): Promise<WebTTYProofSignature> {
   const transcriptBytes = webTTYClientProofTranscriptBytes(transcript);
-  return signWebTTYProofTranscript(
-    privateKey,
-    transcriptBytes,
-    await sha256(transcriptBytes),
-  );
+  return signWebTTYProofTranscript(privateKey, transcriptBytes);
 }
 
 export async function verifyWebTTYClientProofTranscript(
@@ -159,15 +190,11 @@ export async function verifyWebTTYClientProofTranscript(
 }
 
 export async function signWebTTYServerProofTranscript(
-  privateKey: CryptoKey | Uint8Array,
+  privateKey: WebTTYSigningPrivateKey,
   transcript: WebTTYServerProofTranscript,
 ): Promise<WebTTYProofSignature> {
   const transcriptBytes = webTTYServerProofTranscriptBytes(transcript);
-  return signWebTTYProofTranscript(
-    privateKey,
-    transcriptBytes,
-    await sha256(transcriptBytes),
-  );
+  return signWebTTYProofTranscript(privateKey, transcriptBytes);
 }
 
 export async function verifyWebTTYServerProofTranscript(
@@ -222,16 +249,26 @@ export function webTTYServerProofTranscriptBytes(
     payloadSuitesBytes(transcript.payloadSuites),
     keyEnvelopeSuitesBytes(transcript.keyEnvelopeSuites),
     signatureSuitesBytes(transcript.signatureSuites),
+    ...(transcript.protocolVersion === "webtty-2"
+      ? [lengthPrefixed(transcript.negotiationHash)]
+      : []),
   );
 }
 
 export async function hashWebTTYServerProofTranscript(
   transcript: WebTTYServerProofTranscript,
 ): Promise<Uint8Array> {
-  return sha256(webTTYServerProofTranscriptBytes(transcript));
+  return proofHash(
+    webTTYServerProofTranscriptBytes(transcript),
+    transcript.signatureSuites?.length === 1 &&
+      transcript.signatureSuites[0] === "ecdsa-p384-sha384",
+  );
 }
 
-function protocolVersionCode(value: "webtty-1" | undefined): number {
+function protocolVersionCode(
+  value: "webtty-1" | "webtty-2" | undefined,
+): number {
+  if (value === "webtty-2") return 2;
   return value === "webtty-1" || value === undefined ? 1 : 0;
 }
 
@@ -261,6 +298,8 @@ function keyEnvelopeSuiteCode(
 }
 
 function signatureSuiteCode(value: WebTTYSignatureSuite | undefined): number {
+  if (value === "ecdsa-p384-sha384") return 3;
+  if (value === "mldsa65-ecdsa-p384-sha512") return 2;
   if (value === "ecdsa-p256-sha256" || value === undefined) return 1;
   return 0;
 }
@@ -283,175 +322,6 @@ function counted(values: number[]): Uint8Array {
 
 function lengthPrefixedString(value: string | undefined): Uint8Array {
   return lengthPrefixed(utf8(value?.trim() ?? ""));
-}
-
-function lengthPrefixed(value: Uint8Array | undefined): Uint8Array {
-  const data = value === undefined ? new Uint8Array() : new Uint8Array(value);
-  return concat(be32(data.byteLength), data);
-}
-
-function be32(value: number): Uint8Array {
-  const out = new Uint8Array(4);
-  new DataView(out.buffer).setUint32(0, value, false);
-  return out;
-}
-
-function concat(...chunks: Uint8Array[]): Uint8Array {
-  const length = chunks.reduce((acc, chunk) => acc + chunk.byteLength, 0);
-  const out = new Uint8Array(length);
-  chunks.reduce((offset, chunk) => {
-    out.set(chunk, offset);
-    return offset + chunk.byteLength;
-  }, 0);
-  return out;
-}
-
-function utf8(value: string): Uint8Array {
-  return new TextEncoder().encode(value);
-}
-
-async function sha256(value: Uint8Array): Promise<Uint8Array> {
-  if (globalThis.crypto?.subtle === undefined) {
-    throw new Error("WebCrypto subtle is not available in this runtime");
-  }
-  const data = new Uint8Array(value.byteLength);
-  data.set(value);
-  return new Uint8Array(await globalThis.crypto.subtle.digest("SHA-256", data));
-}
-
-async function signWebTTYProofTranscript(
-  privateKey: CryptoKey | Uint8Array,
-  transcriptBytes: Uint8Array,
-  transcriptHash: Uint8Array,
-): Promise<WebTTYProofSignature> {
-  if (transcriptHash.byteLength !== 32) {
-    throw new Error("WebTTY proof transcript hash must be 32 bytes");
-  }
-  const key = isCryptoKey(privateKey)
-    ? privateKey
-    : await globalThis.crypto.subtle.importKey(
-        "pkcs8",
-        copyBufferSource(privateKey),
-        { name: "ECDSA", namedCurve: "P-256" },
-        false,
-        ["sign"],
-      );
-  const rawSignature = new Uint8Array(
-    await globalThis.crypto.subtle.sign(
-      { name: "ECDSA", hash: "SHA-256" },
-      key,
-      copyBufferSource(transcriptBytes),
-    ),
-  );
-  return {
-    signature: webCryptoECDSARawSignatureToDER(rawSignature),
-    transcriptHash,
-  };
-}
-
-function isCryptoKey(value: CryptoKey | Uint8Array): value is CryptoKey {
-  return typeof CryptoKey !== "undefined" && value instanceof CryptoKey;
-}
-
-async function verifyWebTTYProofTranscript(
-  publicKey: Uint8Array,
-  transcriptBytes: Uint8Array,
-  signature: Uint8Array,
-): Promise<boolean> {
-  const key = await globalThis.crypto.subtle.importKey(
-    "spki",
-    copyBufferSource(publicKey),
-    { name: "ECDSA", namedCurve: "P-256" },
-    false,
-    ["verify"],
-  );
-  return globalThis.crypto.subtle.verify(
-    { name: "ECDSA", hash: "SHA-256" },
-    key,
-    copyBufferSource(webCryptoECDSADERToRawSignature(signature)),
-    copyBufferSource(transcriptBytes),
-  );
-}
-
-function copyBufferSource(value: Uint8Array): ArrayBuffer {
-  const copy = new Uint8Array(value.byteLength);
-  copy.set(value);
-  return copy.buffer;
-}
-
-function webCryptoECDSARawSignatureToDER(signature: Uint8Array): Uint8Array {
-  if (signature.byteLength !== 64) {
-    throw new Error("WebTTY ECDSA P-256 raw signature must be 64 bytes");
-  }
-  const r = derInteger(signature.subarray(0, 32));
-  const s = derInteger(signature.subarray(32, 64));
-  const body = concat(r, s);
-  return concat(new Uint8Array([0x30, body.byteLength]), body);
-}
-
-function webCryptoECDSADERToRawSignature(signature: Uint8Array): Uint8Array {
-  if (signature.byteLength < 8 || signature[0] !== 0x30) {
-    throw new Error("WebTTY ECDSA signature is not a DER sequence");
-  }
-  const sequenceLength = signature[1] ?? 0;
-  if (sequenceLength + 2 !== signature.byteLength) {
-    throw new Error(
-      "WebTTY ECDSA signature has an invalid DER sequence length",
-    );
-  }
-  const r = readDERInteger(signature, 2);
-  const s = readDERInteger(signature, r.nextOffset);
-  if (s.nextOffset !== signature.byteLength) {
-    throw new Error("WebTTY ECDSA signature has trailing DER data");
-  }
-  return concat(leftPad32(r.value), leftPad32(s.value));
-}
-
-function derInteger(value: Uint8Array): Uint8Array {
-  const firstNonZeroOffset = value.findIndex((byte) => byte !== 0);
-  const offset =
-    firstNonZeroOffset === -1
-      ? Math.max(0, value.byteLength - 1)
-      : firstNonZeroOffset;
-  const unsignedInteger = value.subarray(offset);
-  const integer =
-    ((unsignedInteger[0] ?? 0) & 0x80) !== 0
-      ? concat(new Uint8Array([0]), unsignedInteger)
-      : unsignedInteger;
-  return concat(new Uint8Array([0x02, integer.byteLength]), integer);
-}
-
-function readDERInteger(
-  signature: Uint8Array,
-  offset: number,
-): { nextOffset: number; value: Uint8Array } {
-  if (offset + 1 >= signature.byteLength || signature[offset] !== 0x02) {
-    throw new Error("WebTTY ECDSA signature is missing a DER integer");
-  }
-  const length = signature[offset + 1] ?? 0;
-  const start = offset + 2;
-  const end = start + length;
-  if (length === 0 || end > signature.byteLength) {
-    throw new Error("WebTTY ECDSA signature has an invalid DER integer length");
-  }
-  const encodedValue = signature.subarray(start, end);
-  const value =
-    encodedValue.byteLength > 1 && encodedValue[0] === 0
-      ? encodedValue.subarray(1)
-      : encodedValue;
-  if (value.byteLength > 32) {
-    throw new Error("WebTTY ECDSA P-256 integer is too large");
-  }
-  return { nextOffset: end, value };
-}
-
-function leftPad32(value: Uint8Array): Uint8Array {
-  if (value.byteLength > 32) {
-    throw new Error("WebTTY ECDSA P-256 integer is too large");
-  }
-  const out = new Uint8Array(32);
-  out.set(value, 32 - value.byteLength);
-  return out;
 }
 
 function normalizeConfig(

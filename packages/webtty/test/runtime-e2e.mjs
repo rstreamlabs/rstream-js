@@ -1,5 +1,9 @@
 // See LICENSE file in the project root for license information.
 
+import { parseWebTTYPublicKeyring } from "../dist/index.mjs";
+import { webTTYFIPSCompatibleKeyEnvelopeSuite } from "../dist/index.mjs";
+import { importWebTTYCompositeSigningIdentity } from "../dist/index.mjs";
+import { webTTYHybridKeyEnvelopeSuite } from "../dist/index.mjs";
 import { createWebTTYE2EClientPayloadCrypto } from "../dist/index.mjs";
 import { createWebTTYE2EClientPayloadCryptoFromLocalTrust } from "../dist/node.mjs";
 import { nodeWebSocketFactory } from "../dist/node.mjs";
@@ -19,6 +23,7 @@ const runtimeClientIdentityFile =
 const runtimeKeyContext = process.env.WEBTTY_RUNTIME_E2E_KEY_CONTEXT ?? "";
 const runtimeLocalTrust = process.env.WEBTTY_RUNTIME_E2E_LOCAL_TRUST === "1";
 const timeoutMs = 15_000;
+const keyrings = await runtimeKeyrings();
 const endpointIdentity = await createRuntimeEndpointIdentity();
 const expectedServerIdentity = parseRuntimeServerIdentity(
   runtimeServerIdentity,
@@ -27,7 +32,11 @@ const payloadCrypto = await createRuntimePayloadCrypto();
 
 function client() {
   return {
-    clientPrincipalId: endpointIdentity ? "runtime-js" : undefined,
+    keyrings,
+    cryptoPolicy: process.env.WEBTTY_RUNTIME_E2E_SUITE
+      ? { suites: [Number(process.env.WEBTTY_RUNTIME_E2E_SUITE)] }
+      : undefined,
+    clientPrincipalId: endpointIdentity || keyrings ? "runtime-js" : undefined,
     endpointIdentity,
     expectedServerIdentity,
     sendHeartbeat: false,
@@ -63,21 +72,65 @@ async function createRuntimePayloadCrypto() {
   });
 }
 
+async function runtimeKeyrings() {
+  const path = process.env.WEBTTY_RUNTIME_E2E_KEYRING;
+  if (!path) return undefined;
+  const read = async (p) =>
+    parseWebTTYPublicKeyring(await fs.readFile(p, "utf8"));
+  const doc = JSON.parse(await fs.readFile(path, "utf8"));
+  const signing = await Promise.all(
+    doc.history.at(-1).signing.map(async (key) => {
+      const publicKey = base64URLDecode(key.public);
+      const privateKey = base64URLDecode(key.private);
+      if (key.algorithm === 2)
+        return importWebTTYCompositeSigningIdentity(publicKey, privateKey);
+      assert.ok(key.algorithm === 1 || key.algorithm === 3);
+      return { publicKey, privateKey, keyId: base64URLDecode(key.id) };
+    }),
+  );
+  return {
+    signing,
+    identity: await read(process.env.WEBTTY_RUNTIME_E2E_CLIENT_PUBLIC),
+    server: await read(process.env.WEBTTY_RUNTIME_E2E_SERVER_PUBLIC),
+    includeClient: true,
+  };
+}
+
 async function createRuntimeEndpointIdentity() {
   if (!runtimeClientIdentityFile) return undefined;
   const raw = await fs.readFile(runtimeClientIdentityFile, "utf8");
   const doc = JSON.parse(raw);
-  assert.equal(
-    doc.crypto_suite,
-    "webtty-endpoint-x25519-ecdsa-p256-v1",
+  const classical = doc.crypto_suite.replace(
+    /-ecdsa-p384-sha384-v1$/,
+    "-ecdsa-p256-v1",
+  );
+  const p256 =
+    classical ===
+    "webtty-endpoint-p256-hkdf-sha256-aes-256-gcm-random-nonce-ecdsa-p256-v1";
+  const composite =
+    doc.crypto_suite === "webtty-endpoint-xwing-mldsa65-ecdsa-p384-sha512-v1";
+  const hybrid =
+    composite || classical === "webtty-endpoint-xwing-ecdsa-p256-v1";
+  assert.ok(
+    p256 || hybrid || classical === "webtty-endpoint-x25519-ecdsa-p256-v1",
     "unexpected WebTTY endpoint identity suite",
   );
   return {
-    signing: {
-      keyId: base64URLDecode(doc.signing_key_id),
-      privateKey: base64URLDecode(doc.signing_private_key),
-      publicKey: base64URLDecode(doc.signing_public_key),
-    },
+    keyEnvelopeSuite: p256
+      ? webTTYFIPSCompatibleKeyEnvelopeSuite
+      : hybrid
+        ? webTTYHybridKeyEnvelopeSuite
+        : undefined,
+    signing: composite
+      ? await importWebTTYCompositeSigningIdentity(
+          base64URLDecode(doc.signing_public_key),
+          base64URLDecode(doc.signing_private_key),
+        )
+      : {
+          keyId: base64URLDecode(doc.signing_key_id),
+          privateKey: base64URLDecode(doc.signing_private_key),
+          publicKey: base64URLDecode(doc.signing_public_key),
+        },
   };
 }
 
@@ -86,6 +139,12 @@ function parseRuntimeServerIdentity(value) {
   const parts = value.split(":");
   if (parts.length !== 4) return undefined;
   return {
+    keyEnvelopeSuite:
+      base64URLDecode(parts[1]).length === 1216
+        ? webTTYHybridKeyEnvelopeSuite
+        : base64URLDecode(parts[1]).length === 65
+          ? webTTYFIPSCompatibleKeyEnvelopeSuite
+          : undefined,
     encryptionKeyId: base64URLDecode(parts[0]),
     encryptionPublicKey: base64URLDecode(parts[1]),
     signingKeyId: base64URLDecode(parts[2]),
@@ -254,7 +313,7 @@ await testCollectedCommand();
 await testFailedCommand();
 await testStreamingCommand();
 await testTimeoutAndKill();
-if (!runtimeTransport && !payloadCrypto) {
+if (!runtimeTransport && !payloadCrypto && !keyrings) {
   await testFilesystem();
 }
 console.log("WebTTY runtime E2E passed.");

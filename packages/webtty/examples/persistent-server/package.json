@@ -1,0 +1,15 @@
+{
+  "name": "rstream-webtty-persistent-server-example",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@rstreamlabs/webtty": "file:../.."
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2"
+  },
+  "scripts": {
+    "start": "node serve.mjs"
+  }
+}

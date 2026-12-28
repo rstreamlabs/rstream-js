@@ -2031,6 +2031,63 @@ test("WebTTY rejects an altered hybrid offer before sending Open", async () => {
   }
 });
 
+test("WebTTY refuses altered negotiation before Open and never retries a legacy handshake", async () => {
+  const identity = await webtty.generateWebTTYEndpointIdentity();
+  const expectedServerIdentity = {
+    encryptionKeyId: identity.encryption.keyId,
+    encryptionPublicKey: identity.encryption.publicKey,
+    signingKeyId: identity.signing.keyId,
+    signingPublicKey: identity.signing.publicKey,
+  };
+  for (const change of [
+    (hello) => { hello.protocolVersion = 1; },
+    (hello) => { hello.selection = undefined; },
+    (hello) => { hello.authRequirement = 1; },
+    (hello) => { hello.selection.suite = 1; },
+    (hello) => { hello.selection.client.challenge[0] ^= 1; },
+    (hello) => { hello.selection.client.keyExchange = "preferred"; },
+    (hello) => { hello.selection.server.suites = [1]; },
+    (hello) => { hello.selection.server.suites = [4, 4]; },
+    (hello) => { hello.selection.server.versions = [2, 1]; },
+    (hello) => { hello.selection.server.authentication = "unknown"; },
+  ]) {
+    await withAsyncFakeWebSocket(async () => {
+      const errors = [];
+      const client = new WebTTY({
+        expectedServerIdentity,
+        cryptoPolicy: { keyExchange: "required", authentication: "required" },
+        sendHeartbeat: false,
+        url: "wss://terminal.example.test/session",
+      }, undefined, { onError: (message) => errors.push(message) });
+      client.connect();
+      const ws = await firstFakeWebSocket();
+      ws.dispatch("open");
+      const { clientHello } = decode(ws.sent[0]);
+      assert.equal(clientHello.protocolVersion, 2);
+      assert.equal(clientHello.offer.challenge.length, 32);
+      assert.deepEqual(clientHello.offer.suites, [4]);
+      const serverHello = {
+        protocolVersion: 2,
+        authRequirement: 2,
+        selection: {
+          client: clientHello.offer,
+          server: {
+            versions: [2], suites: [4], keyExchange: "preferred", authentication: "preferred",
+          },
+          suite: 4,
+        },
+      };
+      change(serverHello);
+      ws.dispatch("message", { data: encode({ serverHello }) });
+      await ws.waitForClose();
+      assert.equal(errors.length, 1);
+      assert.match(errors[0], /negotiation|crypto suite|cryptographic|mutual endpoint|policy/i);
+      assert.equal(client.cryptoSuite, undefined);
+      assert.equal(ws.sent.length, 1);
+    });
+  }
+});
+
 async function checkServerProof(suite, offer, error) {
   await withAsyncFakeWebSocket(async () => {
     const encoder = new TextEncoder();
@@ -2043,8 +2100,8 @@ async function checkServerProof(suite, offer, error) {
     const encryptionKeyId = encoder.encode("server-encryption-key-id");
     const algorithm = suite === 4 ? webtty.webTTYHybridKeyEnvelopeSuite : "hpke-x25519-hkdf-sha256-aes-256-gcm";
     const { publicKey: encryptionPublicKey } = await generateWebTTYE2EIdentity(algorithm);
-    const signingKeyId = encoder.encode("server-signing-key-id");
-    const sessionNonce = encoder.encode("nonce-1");
+    const signingKeyId = await webtty.webTTYSigningKeyID(signingPublicKey);
+    const sessionNonce = new Uint8Array(32).fill(0x4e);
     const transcript = {
       authRequirement: "client-proof",
       keyEnvelopeSuites: [algorithm],
