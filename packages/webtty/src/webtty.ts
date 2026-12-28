@@ -1,5 +1,18 @@
 // See LICENSE file in the project root for license information.
 
+import { webTTYCryptoSuites } from "./crypto-policy";
+import { validateWebTTYCryptoPolicy } from "./crypto-policy";
+import { selectWebTTYCryptoSuite } from "./crypto-policy";
+import type { WebTTYCryptoPolicy } from "./crypto-policy";
+import type { WebTTYCryptoSuite } from "./crypto-policy";
+import type { WebTTYClientKeyrings } from "./negotiation";
+import { clientCryptoOffer } from "./negotiation";
+import { keyringSuites } from "./negotiation";
+import { selectKeyringEndpoints } from "./negotiation";
+import { keyringGrant } from "./negotiation";
+import { verifyCryptoSelection } from "./negotiation";
+import { webTTYHybridKeyEnvelopeSuite } from "./hybrid-profile";
+import { xWingPublicKeySize } from "./hybrid-profile";
 import { hashWebTTYAttachGrant } from "./auth-proof";
 import { hashWebTTYClientCredential } from "./auth-proof";
 import { hashWebTTYConfig } from "./auth-proof";
@@ -10,7 +23,10 @@ import { verifyWebTTYServerProofTranscript } from "./auth-proof";
 import { WebTTYFrameDecoder } from "./transport-frames";
 import { getErrorMessage } from "./transport-diagnostics";
 import { redactEndpointCredentials } from "./transport-diagnostics";
+import { signingAlgorithm } from "./proof-codec";
 import * as WebTTYProto from "../.generated/protobuf/webtty";
+import { webTTYSigningKeyID } from "./auth-proof";
+import type { WebTTYSignatureSuite } from "./auth-proof";
 import type { WebTTYSigningIdentity } from "./auth-proof";
 import { copyManagedSessionConfig } from "./managed";
 import { managedSessionIdentity } from "./managed";
@@ -66,6 +82,10 @@ function messagePayloadBytes(payload: unknown): Uint8Array {
  * Client-level configuration for WebTTY.
  */
 export interface WebTTYClientConfig {
+  /** Mandatory restrictions for opening a new encrypted session. */
+  cryptoPolicy?: WebTTYCryptoPolicy;
+  /** Pinned keyrings for authenticated negotiation and per-session wrapping. */
+  keyrings?: WebTTYClientKeyrings;
   /**
    * The remote WebTTY endpoint.
    */
@@ -219,6 +239,7 @@ export type WebTTYPayloadCipherSuite =
   "aes-256-gcm" | "chacha20-poly1305" | "aes-256-gcm-random-nonce";
 
 export type WebTTYKeyEnvelopeSuite =
+  | typeof webTTYHybridKeyEnvelopeSuite
   | "hpke-x25519-hkdf-sha256-aes-256-gcm"
   | "hpke-x25519-hkdf-sha256-chacha20-poly1305"
   | "p256-hkdf-sha256-aes-256-gcm-random-nonce";
@@ -227,6 +248,7 @@ export type WebTTYE2EPayloadCipherSuite =
   "aes-256-gcm" | "aes-256-gcm-random-nonce";
 
 export type WebTTYE2EKeyEnvelopeSuite =
+  | typeof webTTYHybridKeyEnvelopeSuite
   | "hpke-x25519-hkdf-sha256-aes-256-gcm"
   | "p256-hkdf-sha256-aes-256-gcm-random-nonce";
 
@@ -283,7 +305,7 @@ export interface WebTTYPayloadCryptoInfo {
   /**
    * Key encapsulation mechanism used to grant access to the payload key.
    */
-  keyAgreement: "HPKE X25519" | "ECDH P-256";
+  keyAgreement: "HPKE X-Wing" | "HPKE X25519" | "ECDH P-256";
 
   /**
    * Key derivation function used by HPKE.
@@ -519,6 +541,9 @@ function keyEnvelopeSuiteToProto(
   suite: WebTTYKeyEnvelopeSuite | undefined,
 ): WebTTYProto.rstream.webtty.protobuf.KeyEnvelopeSuite {
   switch (suite) {
+    case webTTYHybridKeyEnvelopeSuite:
+      return WebTTYProto.rstream.webtty.protobuf.KeyEnvelopeSuite
+        .KEY_ENVELOPE_SUITE_HPKE_XWING_HKDF_SHA256_AES_256_GCM;
     case "hpke-x25519-hkdf-sha256-aes-256-gcm":
       return WebTTYProto.rstream.webtty.protobuf.KeyEnvelopeSuite
         .KEY_ENVELOPE_SUITE_HPKE_X25519_HKDF_SHA256_AES_256_GCM;
@@ -539,6 +564,9 @@ function keyEnvelopeSuiteFromProto(
     WebTTYProto.rstream.webtty.protobuf.KeyEnvelopeSuite | null | undefined,
 ): WebTTYKeyEnvelopeSuite | undefined {
   switch (suite) {
+    case WebTTYProto.rstream.webtty.protobuf.KeyEnvelopeSuite
+      .KEY_ENVELOPE_SUITE_HPKE_XWING_HKDF_SHA256_AES_256_GCM:
+      return webTTYHybridKeyEnvelopeSuite;
     case WebTTYProto.rstream.webtty.protobuf.KeyEnvelopeSuite
       .KEY_ENVELOPE_SUITE_HPKE_X25519_HKDF_SHA256_AES_256_GCM:
       return "hpke-x25519-hkdf-sha256-aes-256-gcm";
@@ -565,6 +593,7 @@ function payloadSuiteForKeyEnvelopeSuite(
   suite: WebTTYKeyEnvelopeSuite,
 ): WebTTYE2EPayloadCipherSuite {
   switch (suite) {
+    case webTTYHybridKeyEnvelopeSuite:
     case defaultE2EKeyEnvelopeSuite:
       return defaultE2EPayloadSuite;
     case fipsCompatibleE2EKeyEnvelopeSuite:
@@ -578,6 +607,7 @@ function asE2EKeyEnvelopeSuite(
   suite: WebTTYKeyEnvelopeSuite,
 ): WebTTYE2EKeyEnvelopeSuite {
   if (
+    suite === webTTYHybridKeyEnvelopeSuite ||
     suite === defaultE2EKeyEnvelopeSuite ||
     suite === fipsCompatibleE2EKeyEnvelopeSuite
   ) {
@@ -589,6 +619,8 @@ function asE2EKeyEnvelopeSuite(
 function inferE2EKeyEnvelopeSuite(
   publicKey: Uint8Array | null | undefined,
 ): WebTTYE2EKeyEnvelopeSuite | undefined {
+  if (publicKey?.byteLength === xWingPublicKeySize)
+    return webTTYHybridKeyEnvelopeSuite;
   if (publicKey?.byteLength === 32) return defaultE2EKeyEnvelopeSuite;
   if (publicKey?.byteLength === 65 && publicKey[0] === 4) {
     return fipsCompatibleE2EKeyEnvelopeSuite;
@@ -609,7 +641,7 @@ function proofSuitesFromGrant(
     grant?.keyEnvelopeSuite,
   );
   const payloadSuite = payloadCipherSuiteFromProto(grant?.payloadSuite);
-  if (rawKeyEnvelopeSuite === undefined && payloadSuite === undefined) {
+  if (grant == null) {
     return {
       keyEnvelopeSuite: defaultE2EKeyEnvelopeSuite,
       payloadSuite: defaultE2EPayloadSuite,
@@ -647,14 +679,31 @@ function proofSuitesFromClientConfig(config: ResolvedWebTTYClientConfig): {
 
 function signatureSuiteFromProto(
   suite: WebTTYProto.rstream.webtty.protobuf.SignatureSuite | null | undefined,
-): "ecdsa-p256-sha256" | undefined {
+): WebTTYSignatureSuite | undefined {
   switch (suite) {
+    case WebTTYProto.rstream.webtty.protobuf.SignatureSuite
+      .SIGNATURE_SUITE_ECDSA_P384_SHA384:
+      return "ecdsa-p384-sha384";
     case WebTTYProto.rstream.webtty.protobuf.SignatureSuite
       .SIGNATURE_SUITE_ECDSA_P256_SHA256:
       return "ecdsa-p256-sha256";
+    case WebTTYProto.rstream.webtty.protobuf.SignatureSuite
+      .SIGNATURE_SUITE_MLDSA65_ECDSA_P384_SHA512:
+      return "mldsa65-ecdsa-p384-sha512";
     default:
       return undefined;
   }
+}
+
+function signatureSuiteForKey(publicKey: Uint8Array) {
+  if (signingAlgorithm(publicKey) === 3)
+    return WebTTYProto.rstream.webtty.protobuf.SignatureSuite
+      .SIGNATURE_SUITE_ECDSA_P384_SHA384;
+  return publicKey.byteLength === 2049
+    ? WebTTYProto.rstream.webtty.protobuf.SignatureSuite
+        .SIGNATURE_SUITE_MLDSA65_ECDSA_P384_SHA512
+    : WebTTYProto.rstream.webtty.protobuf.SignatureSuite
+        .SIGNATURE_SUITE_ECDSA_P256_SHA256;
 }
 
 function authRequirementFromProto(
@@ -1274,6 +1323,11 @@ function waitForWebTransportOpen<T>(
  * WebTTY client for managing remote execution sessions.
  */
 export class WebTTY {
+  private offer?: ReturnType<typeof clientCryptoOffer>;
+  private negotiationHash?: Uint8Array;
+  private helloReceived = false;
+  private openSent = false;
+  private selectedSuite?: WebTTYCryptoSuite;
   private readonly connectionAbort = new AbortController();
   private connection: WebTTYMessageConnection | null = null;
   private connectionState: ConnectionState = "preparing";
@@ -1330,7 +1384,31 @@ export class WebTTY {
         throw new Error("WebTTY E2E requires a client endpoint identity.");
       }
     }
+    if (
+      clientConfig.keyrings &&
+      (clientConfig.attach ||
+        clientConfig.endpointIdentity ||
+        clientConfig.expectedServerIdentity ||
+        execConfig?.payloadCrypto)
+    )
+      throw new Error(
+        "WebTTY keyrings cannot be combined with fixed identities, prebuilt grants or attachment.",
+      );
+    if (clientConfig.cryptoPolicy) {
+      validateWebTTYCryptoPolicy(clientConfig.cryptoPolicy);
+      if (!clientConfig.keyrings && !clientConfig.expectedServerIdentity)
+        throw new Error(
+          "WebTTY cryptographic policy requires a trusted server.",
+        );
+    }
     this.clientConfig = {
+      keyrings: clientConfig.keyrings,
+      cryptoPolicy: clientConfig.cryptoPolicy
+        ? {
+            ...clientConfig.cryptoPolicy,
+            suites: clientConfig.cryptoPolicy.suites?.slice(),
+          }
+        : undefined,
       attach: normalizeAttachConfig(clientConfig.attach, transport),
       managed: copyManagedSessionConfig(clientConfig.managed),
       clientBrowserId: clientConfig.clientBrowserId,
@@ -1565,9 +1643,16 @@ export class WebTTY {
     if (this.connectionState !== "connecting") {
       return;
     }
-    if (this.clientConfig.expectedServerIdentity !== undefined) {
-      if (this.clientConfig.transport === "webtransport") {
-        this.sendClientHello();
+    if (
+      this.clientConfig.expectedServerIdentity ||
+      this.clientConfig.keyrings
+    ) {
+      try {
+        this.prepareOffer();
+        if (this.offer || this.clientConfig.transport === "webtransport")
+          this.sendClientHello();
+      } catch (error) {
+        this.close(getErrorMessage(error));
       }
       return;
     }
@@ -1578,13 +1663,56 @@ export class WebTTY {
     this.sendOpen();
   };
 
+  /** The verified suite becomes visible only after the open acknowledgement. */
+  public get cryptoSuite(): WebTTYCryptoSuite | undefined {
+    return this.connectionState === "connected"
+      ? this.selectedSuite
+      : undefined;
+  }
+
+  /** Public identifier for the acknowledged session key. */
+  public get payloadKeyId(): Uint8Array | undefined {
+    return this.cryptoSuite
+      ? this.execConfig.payloadCrypto?.sessionKeyGrant?.payloadKeyId?.slice()
+      : undefined;
+  }
+
+  private prepareOffer(): void {
+    const {
+      keyrings,
+      cryptoPolicy,
+      expectedServerIdentity: expected,
+    } = this.clientConfig;
+    if (keyrings) {
+      this.offer = clientCryptoOffer(keyringSuites(keyrings), cryptoPolicy);
+      return;
+    }
+    if (!expected) return;
+    const envelope =
+      expected.keyEnvelopeSuite ??
+      inferE2EKeyEnvelopeSuite(expected.encryptionPublicKey);
+    const signature = signatureSuiteFromProto(
+      signatureSuiteForKey(expected.signingPublicKey),
+    );
+    const suite = webTTYCryptoSuites.find(
+      (s) => s.keyEnvelope === envelope && s.signature === signature,
+    );
+    if (!suite) throw new Error("Unsupported WebTTY endpoint algorithms.");
+    if (cryptoPolicy)
+      selectWebTTYCryptoSuite([suite.id], [suite.id], cryptoPolicy);
+    if (
+      (suite.hybridKeyExchange && suite.hybridAuthentication) ||
+      suite.signature === "ecdsa-p384-sha384"
+    )
+      this.offer = clientCryptoOffer([suite], cryptoPolicy);
+  }
+
   private sendClientHello(): void {
     this.send(
       new WebTTYProto.rstream.webtty.protobuf.Message({
         clientHello: new WebTTYProto.rstream.webtty.protobuf.ClientHello({
-          protocolVersion:
-            WebTTYProto.rstream.webtty.protobuf.ProtocolVersion
-              .PROTOCOL_VERSION_WEBTTY_1,
+          protocolVersion: this.offer ? 2 : 1,
+          offer: this.offer,
         }),
       }),
     );
@@ -1607,6 +1735,7 @@ export class WebTTY {
     });
     try {
       message.clientProof = await this.clientProofForAttach(message);
+      this.openSent = true;
     } catch (error: unknown) {
       this.close(`Failed to attach session: ${getErrorMessage(error)}`);
       return;
@@ -1680,6 +1809,8 @@ export class WebTTY {
   private sendOpenMessage(
     open: WebTTYProto.rstream.webtty.protobuf.Open,
   ): void {
+    if (this.connectionState !== "connecting" || this.openSent) return;
+    this.openSent = true;
     this.send(
       new WebTTYProto.rstream.webtty.protobuf.Message({
         open,
@@ -1690,12 +1821,37 @@ export class WebTTY {
   private async processServerHello(
     serverHello: WebTTYProto.rstream.webtty.protobuf.ServerHello.$Properties,
   ): Promise<void> {
-    if (this.clientConfig.expectedServerIdentity === undefined) {
+    if (
+      !this.clientConfig.expectedServerIdentity &&
+      !this.clientConfig.keyrings
+    ) {
       this.close(
         "WebTTY server requires authenticated E2E; configure a known server endpoint identity and a client endpoint identity before opening the session.",
       );
       return;
     }
+    if (this.helloReceived || this.openSent) {
+      this.close("Unexpected WebTTY server hello.");
+      return;
+    }
+    this.helloReceived = true;
+    if (
+      this.clientConfig.cryptoPolicy &&
+      authRequirementFromProto(serverHello.authRequirement) !== "client-proof"
+    )
+      throw new Error("WebTTY policy requires mutual endpoint authentication.");
+    const negotiated = await verifyCryptoSelection(serverHello, this.offer);
+    this.negotiationHash = negotiated?.hash;
+    const rings = this.clientConfig.keyrings;
+    if (rings) {
+      if (!negotiated) throw new Error("WebTTY negotiation required.");
+      const endpoints = selectKeyringEndpoints(rings, negotiated.suite);
+      this.clientConfig.endpointIdentity = endpoints.endpointIdentity;
+      this.clientConfig.expectedServerIdentity =
+        endpoints.expectedServerIdentity;
+    }
+    if (this.clientConfig.expectedServerIdentity === undefined)
+      throw new Error("Missing WebTTY server pin.");
     if (this.clientConfig.attach !== undefined) {
       this.close("Server hello is not supported for attach sessions yet.");
       return;
@@ -1705,6 +1861,35 @@ export class WebTTY {
       this.close("WebTTY server proof verification failed.");
       return;
     }
+    const expected = this.clientConfig.expectedServerIdentity;
+    const suite = webTTYCryptoSuites.find(
+      (s) =>
+        s.keyEnvelope ===
+          keyEnvelopeSuiteFromProto(
+            serverHello.serverIdentity?.keyEnvelopeSuite,
+          ) &&
+        s.signature ===
+          signatureSuiteFromProto(serverHello.serverProof?.signatureSuite),
+    );
+    if (!suite || (negotiated && negotiated.suite.id !== suite.id))
+      throw new Error("WebTTY server identity and selection do not match.");
+    if (rings) this.execConfig.payloadCrypto = await keyringGrant(rings, suite);
+    const grant = this.execConfig.payloadCrypto?.sessionKeyGrant;
+    if (
+      (this.offer || this.clientConfig.cryptoPolicy || grant) &&
+      (!grant ||
+        grant.keyEnvelopeSuite !== suite.keyEnvelope ||
+        grant.payloadSuite !== suite.payload ||
+        !grant.keyEnvelopes?.some((e) =>
+          bytesEqual(e.recipientKeyId, expected.encryptionKeyId),
+        ))
+    )
+      throw new Error("WebTTY grant does not match the negotiated suite.");
+    if (
+      grant &&
+      authRequirementFromProto(serverHello.authRequirement) === "client-proof"
+    )
+      this.selectedSuite = suite;
     this.sendOpen(serverHello);
   }
 
@@ -1735,44 +1920,53 @@ export class WebTTY {
       expected.keyEnvelopeSuite ??
       inferE2EKeyEnvelopeSuite(expected.encryptionPublicKey) ??
       defaultE2EKeyEnvelopeSuite;
-    const advertisedKeyEnvelopeSuites = (serverHello.keyEnvelopeSuites ?? [])
-      .map(keyEnvelopeSuiteFromProto)
-      .filter((value): value is WebTTYKeyEnvelopeSuite => value !== undefined);
-    const advertisedPayloadSuites = (serverHello.payloadSuites ?? [])
-      .map(payloadCipherSuiteFromProto)
-      .filter(
-        (value): value is WebTTYPayloadCipherSuite => value !== undefined,
-      );
+    const payloadSuite = payloadSuiteForKeyEnvelopeSuite(
+      expectedKeyEnvelopeSuite,
+    );
+    const signatureSuite = signatureSuiteFromProto(proof.signatureSuite);
     if (
-      !advertisedKeyEnvelopeSuites.includes(expectedKeyEnvelopeSuite) ||
-      !advertisedPayloadSuites.includes(
-        payloadSuiteForKeyEnvelopeSuite(expectedKeyEnvelopeSuite),
-      )
+      serverHello.protocolVersion !== (this.offer ? 2 : 1) ||
+      actual.signatureSuite !== proof.signatureSuite ||
+      serverHello.sessionNonce?.length !== 32 ||
+      authRequirementFromProto(serverHello.authRequirement) === undefined ||
+      proof.signatureSuite !==
+        signatureSuiteForKey(expected.signingPublicKey) ||
+      !bytesEqual(
+        expected.signingKeyId,
+        await webTTYSigningKeyID(expected.signingPublicKey),
+      ) ||
+      serverHello.keyEnvelopeSuites?.length !== 1 ||
+      serverHello.payloadSuites?.length !== 1 ||
+      serverHello.signatureSuites?.length !== 1 ||
+      keyEnvelopeSuiteFromProto(actual.keyEnvelopeSuite) !==
+        expectedKeyEnvelopeSuite ||
+      keyEnvelopeSuiteFromProto(serverHello.keyEnvelopeSuites[0]) !==
+        expectedKeyEnvelopeSuite ||
+      payloadCipherSuiteFromProto(serverHello.payloadSuites[0]) !==
+        payloadSuite ||
+      signatureSuite === undefined ||
+      signatureSuiteFromProto(serverHello.signatureSuites[0]) !==
+        signatureSuite ||
+      signatureSuiteFromProto(actual.signatureSuite) !== signatureSuite ||
+      !bytesEqual(proof.signingKeyId, expected.signingKeyId)
     ) {
       return false;
     }
     const transcript = {
       authRequirement: authRequirementFromProto(serverHello.authRequirement),
-      keyEnvelopeSuites: (serverHello.keyEnvelopeSuites ?? [])
-        .map(keyEnvelopeSuiteFromProto)
-        .filter(
-          (value): value is WebTTYKeyEnvelopeSuite => value !== undefined,
-        ),
-      payloadSuites: (serverHello.payloadSuites ?? [])
-        .map(payloadCipherSuiteFromProto)
-        .filter(
-          (value): value is WebTTYPayloadCipherSuite => value !== undefined,
-        ),
+      keyEnvelopeSuites: [expectedKeyEnvelopeSuite],
+      payloadSuites: [payloadSuite],
       projectId: optionalString(serverHello.projectId),
-      protocolVersion: "webtty-1" as const,
+      protocolVersion: this.offer
+        ? ("webtty-2" as const)
+        : ("webtty-1" as const),
+      negotiationHash: this.negotiationHash,
       serverEncryptionKeyId: optionalBytes(actual.encryptionKeyId),
       serverId: optionalString(serverHello.serverId),
       serverNonce: optionalBytes(serverHello.sessionNonce),
       serverSigningKeyId: optionalBytes(actual.signingKeyId),
       sessionId: optionalString(serverHello.sessionId),
-      signatureSuites: (serverHello.signatureSuites ?? [])
-        .map(signatureSuiteFromProto)
-        .filter((value): value is "ecdsa-p256-sha256" => value !== undefined),
+      signatureSuites: [signatureSuite],
       transport: this.clientConfig.transport,
       workspaceId: optionalString(serverHello.workspaceId),
     };
@@ -1820,12 +2014,24 @@ export class WebTTY {
     if (serverIdentity === undefined || serverIdentity === null) {
       throw new Error("WebTTY server hello is missing server identity.");
     }
+    if (
+      serverIdentity.signatureSuite !== signatureSuiteForKey(signing.publicKey)
+    )
+      throw new Error("WebTTY endpoint signature suites do not match.");
     const clientPrincipalId = trimOptional(this.clientConfig.clientPrincipalId);
     const clientCredential = this.clientConfig.clientCredential;
     const proofSuites = proofSuitesFromGrant(open.sessionKeyGrant);
+    if (
+      proofSuites.keyEnvelopeSuite !==
+      keyEnvelopeSuiteFromProto(serverIdentity.keyEnvelopeSuite)
+    ) {
+      throw new Error("WebTTY grant and endpoint key envelope suites differ.");
+    }
     const transcript = {
       authRequirement: "client-proof" as const,
       clientCredentialHash: await hashWebTTYClientCredential(clientCredential),
+      clientDeviceId: trimOptional(this.clientConfig.clientDeviceId),
+      clientBrowserId: trimOptional(this.clientConfig.clientBrowserId),
       clientPrincipalId,
       clientSigningKeyId: signing.keyId,
       commandConfigHash,
@@ -1834,7 +2040,10 @@ export class WebTTY {
       keyEnvelopeSuite: proofSuites.keyEnvelopeSuite,
       payloadSuite: proofSuites.payloadSuite,
       projectId: optionalString(serverHello.projectId),
-      protocolVersion: "webtty-1" as const,
+      protocolVersion: this.offer
+        ? ("webtty-2" as const)
+        : ("webtty-1" as const),
+      negotiationHash: this.negotiationHash,
       serverEncryptionKeyId: optionalBytes(serverIdentity.encryptionKeyId),
       serverId: optionalString(serverHello.serverId),
       serverNonce: optionalBytes(serverHello.sessionNonce),
@@ -1856,9 +2065,7 @@ export class WebTTY {
       issuedAt: transcript.issuedAt,
       principalId: stringValue(clientPrincipalId),
       signature: proof.signature,
-      signatureSuite:
-        WebTTYProto.rstream.webtty.protobuf.SignatureSuite
-          .SIGNATURE_SUITE_ECDSA_P256_SHA256,
+      signatureSuite: signatureSuiteForKey(signing.publicKey),
       signingKeyId: signing.keyId,
       signingPublicKey: signing.publicKey,
       transcriptHash: proof.transcriptHash,
@@ -1920,9 +2127,7 @@ export class WebTTY {
       issuedAt: transcript.issuedAt,
       principalId: stringValue(clientPrincipalId),
       signature: proof.signature,
-      signatureSuite:
-        WebTTYProto.rstream.webtty.protobuf.SignatureSuite
-          .SIGNATURE_SUITE_ECDSA_P256_SHA256,
+      signatureSuite: signatureSuiteForKey(signing.publicKey),
       signingKeyId: signing.keyId,
       signingPublicKey: signing.publicKey,
       transcriptHash: proof.transcriptHash,
@@ -2026,7 +2231,7 @@ export class WebTTY {
       if (message.error) {
         this.close(`Server error (${message.error.msg})`);
       } else if (message.ack) {
-        if (this.connectionState === "connecting") {
+        if (this.connectionState === "connecting" && this.openSent) {
           this.confirmedManagedSessionId = managedSessionIdentity(
             this.clientConfig,
             message.ack.managedSessionId,

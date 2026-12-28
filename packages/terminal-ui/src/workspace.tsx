@@ -4,6 +4,7 @@
 
 import * as React from "react";
 import { TerminalFrame } from "./frame.js";
+import type { TerminalCryptoInfo } from "./crypto-badge.js";
 import { TerminalCryptoBadge } from "./crypto-badge.js";
 import { WebTTYTerminal } from "./webtty-terminal.js";
 import {
@@ -11,11 +12,13 @@ import {
   redactWebTTYConnectionCredentials,
 } from "./webtty-errors.js";
 import {
-  describeWebTTYPayloadCrypto,
+  verifiedWebTTYCryptoInfo,
   webTTYCryptoBadgeState,
+  webTTYSecurityExpectsE2E,
 } from "./webtty-security.js";
 import { getXtermTheme } from "./theme.js";
 import type {
+  WebTTYClientConfig,
   WebTTYClientEndpointIdentity,
   WebTTYExpectedServerIdentity,
   WebTTYPayloadCrypto,
@@ -26,6 +29,8 @@ export type WebTTYClientSecurityConfig = {
   clientCredential?: Uint8Array;
   clientDeviceId?: string;
   clientPrincipalId?: string;
+  keyrings?: WebTTYClientConfig["keyrings"];
+  cryptoPolicy?: WebTTYClientConfig["cryptoPolicy"];
   endpointIdentity?: WebTTYClientEndpointIdentity;
   expectsAuthenticatedE2E?: boolean;
   expectedServerIdentity?: WebTTYExpectedServerIdentity;
@@ -61,6 +66,7 @@ export function WebTTYTab({
   transport,
   active = true,
   onConnect,
+  onSessionReady,
   onError,
   onComplete,
   onTerminal,
@@ -72,6 +78,9 @@ export function WebTTYTab({
   transport?: "websocket" | "webtransport";
   active?: boolean;
   onConnect?: () => void;
+  onSessionReady?: React.ComponentProps<
+    typeof WebTTYTerminal
+  >["onSessionReady"];
   onError: (msg: string) => void;
   onComplete: (code: number) => void;
   onTerminal: (t: Terminal) => void;
@@ -91,11 +100,7 @@ export function WebTTYTab({
         {
           hasClientEndpointIdentity: !!security?.endpointIdentity,
           hasExpectedServerIdentity: !!security?.expectedServerIdentity,
-          expectsAuthenticatedE2E:
-            !!security?.expectsAuthenticatedE2E ||
-            !!security?.endpointIdentity ||
-            !!security?.expectedServerIdentity ||
-            !!security?.payloadCrypto,
+          expectsAuthenticatedE2E: webTTYSecurityExpectsE2E(security),
         },
       ),
     [security, url],
@@ -119,6 +124,8 @@ export function WebTTYTab({
         clientCredential={security?.clientCredential}
         clientDeviceId={security?.clientDeviceId}
         clientPrincipalId={security?.clientPrincipalId}
+        cryptoPolicy={security?.cryptoPolicy}
+        keyrings={security?.keyrings}
         endpointIdentity={security?.endpointIdentity}
         expectedServerIdentity={security?.expectedServerIdentity}
         formatError={formatError}
@@ -134,6 +141,7 @@ export function WebTTYTab({
           theme,
         }}
         onConnect={onConnect}
+        onSessionReady={onSessionReady}
         onError={handleError}
         onComplete={onComplete}
         onTerminalCreated={(t) => {
@@ -162,6 +170,7 @@ type WebTTYVisualState = {
 };
 
 type TabModel = {
+  verified?: TerminalCryptoInfo | null;
   id: string;
   security?: WebTTYClientSecurityConfig;
   title: string;
@@ -335,10 +344,22 @@ export function WebTTYWorkspace({
     [selectTab, updateTabs],
   );
   const setStatus = React.useCallback(
-    (id: string, status: TabStatus, exitCode?: number) => {
+    (
+      id: string,
+      status: TabStatus,
+      exitCode?: number,
+      verified?: TerminalCryptoInfo | null,
+    ) => {
       updateTabs((current) =>
         current.map((tab) =>
-          tab.id === id ? { ...tab, status, exitCode } : tab,
+          tab.id === id
+            ? {
+                ...tab,
+                status,
+                exitCode,
+                verified: status === "completed" ? tab.verified : verified,
+              }
+            : tab,
         ),
       );
     },
@@ -364,10 +385,14 @@ export function WebTTYWorkspace({
     : tabs.find((tab) => tab.id === renderedActiveTabId);
   const activeCryptoInfo =
     activeTab?.status === "connected" || activeTab?.status === "completed"
-      ? describeWebTTYPayloadCrypto(activeTab.security?.payloadCrypto)
+      ? (activeTab.verified ?? null)
       : null;
   const activeCryptoBadgeState = activeTab
-    ? webTTYCryptoBadgeState(activeTab.status, activeTab.security)
+    ? webTTYCryptoBadgeState(
+        activeTab.status,
+        activeTab.security,
+        activeCryptoInfo,
+      )
     : null;
   return (
     <TerminalFrame
@@ -420,7 +445,14 @@ export function WebTTYWorkspace({
             url={tab.url}
             transport={tab.transport}
             active={active}
-            onConnect={() => setStatus(tab.id, "connected")}
+            onSessionReady={(session) =>
+              setStatus(
+                tab.id,
+                "connected",
+                undefined,
+                verifiedWebTTYCryptoInfo(session),
+              )
+            }
             onError={() => setStatus(tab.id, "error")}
             onComplete={(code) => setStatus(tab.id, "completed", code)}
             security={tab.security}
