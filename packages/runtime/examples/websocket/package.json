@@ -5,7 +5,7 @@
   "type": "module",
   "dependencies": {
     "@rstreamlabs/runtime": "*",
-    "ws": "^8.23.0"
+    "ws": "^8.23.4"
   },
   "scripts": {
     "start": "tsx src/main.ts",
