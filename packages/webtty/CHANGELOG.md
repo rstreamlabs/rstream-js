@@ -1,5 +1,11 @@
 # @rstreamlabs/webtty
 
+## 1.13.1
+
+### Patch Changes
+
+- ebd78c9: The WebTTY client for Node.js now requires `ws` 8.23.4 or later in the 8.x series.
+
 ## 1.13.0
 
 ### Minor Changes

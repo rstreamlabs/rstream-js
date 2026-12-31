@@ -1,5 +1,12 @@
 # @rstreamlabs/react
 
+## 2.1.10
+
+### Patch Changes
+
+- Updated dependencies [ebd78c9]
+  - @rstreamlabs/webtty@1.13.1
+
 ## 2.1.9
 
 ### Patch Changes
