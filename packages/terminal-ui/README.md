@@ -13,7 +13,7 @@ npm install @rstreamlabs/terminal-ui react react-dom @radix-ui/react-tabs \
   @xterm/addon-unicode11 @xterm/addon-web-links @xterm/addon-webgl
 ```
 
-[examples/workspace.tsx](examples/workspace.tsx) is a complete typed component,
+[examples/workspace.tsx](https://github.com/rstreamlabs/rstream-js/blob/main/packages/terminal-ui/examples/workspace.tsx) is a complete typed component,
 including imports, a compatible `Button`, CSS and an abortable authorization
 callback. Copy it into your client application and render `<TerminalWorkspace />`.
 
@@ -50,7 +50,7 @@ export function TerminalWorkspace() {
         !("url" in value) ||
         typeof value.url !== "string" ||
         !("transport" in value) ||
-        value.transport !== "websocket"
+        (value.transport !== "websocket" && value.transport !== "webtransport")
       )
         throw new Error("Invalid terminal authorization response.");
       return { url: value.url, transport: value.transport };
@@ -70,23 +70,29 @@ export function TerminalWorkspace() {
 
 It imports the two stylesheets once; if your host already imports them globally,
 keep only that global import. Non-framework TypeScript hosts can use the small
-[CSS declaration](examples/assets.d.ts) with their own bundler's CSS handling.
+[CSS declaration](https://github.com/rstreamlabs/rstream-js/blob/main/packages/terminal-ui/examples/assets.d.ts) with their own bundler's CSS handling.
 
 TypeScript hosts also need `@types/react` and their normal React JSX/bundler
 configuration; framework starter projects normally provide these.
 
-The component expects your backend's `POST /api/terminal/session` to authenticate
-the current user, authorize one terminal, and return
-`{"url":"wss://…?rstream.token=…","transport":"websocket"}` with a fresh,
-short-lived grant. Return non-2xx on denial. That route is an application boundary,
-not supplied by this package. Do not mint a token in the browser or log the URL.
-Use the [Engine API token guide](../tunnels/README.md#scoped-auth-tokens) on the
-backend. For a server requiring E2E, return/provide the additional trusted
-endpoint and crypto configuration accepted by `WebTTYConnection`; a token-only
-example cannot bypass that policy.
+Each new tab calls `POST /api/terminal/session`. Implement this route on your
+backend. Authenticate the user, check access to the selected terminal and
+return a non-2xx response if access is denied.
 
-On opening a tab the workspace requests a grant; a successful server ACK produces
-a connected terminal. Closing a tab releases its reader. Existing managed detached
+The [browser SDK guide](https://rstream.io/docs/webtty/sdk-browser) shows how
+to resolve the server endpoint and issue a [short-lived grant](https://github.com/rstreamlabs/rstream-js/blob/main/packages/tunnels/README.md#scoped-auth-tokens)
+for that terminal. Return the URL and transport together, as advertised by
+the server.
+
+- WebSocket — `{"url":"wss://…?rstream.token=…","transport":"websocket"}`
+- WebTransport — `{"url":"https://…?rstream.token=…","transport":"webtransport"}`
+
+Keep token creation on the backend and the URL out of logs. If the server
+requires end-to-end encryption, also provide the trusted endpoint and crypto
+configuration expected by `WebTTYConnection`.
+
+The tab shows a connected terminal once the server acknowledges the session.
+Closing a tab releases its reader. Existing managed detached
 executions retain their separate server lifecycle. Tailwind v4 hosts also need
 `@source "../node_modules/@rstreamlabs/terminal-ui/dist"` in their CSS, with the
 path relative to that stylesheet. Provide the host `--background` theme token.
@@ -119,7 +125,7 @@ closes, stop readers on unmount and never replay terminal input.
 sessions do not display an end-to-end encryption badge. Do not pass keys or
 credentials to the badge.
 
-Follow [Contributing](../../CONTRIBUTING.md) for workspace checks and package maintenance.
+Follow [Contributing](https://github.com/rstreamlabs/rstream-js/blob/main/CONTRIBUTING.md) for workspace checks and package maintenance.
 
 ## Session security
 

@@ -30,7 +30,7 @@ export function TerminalWorkspace() {
         !("url" in value) ||
         typeof value.url !== "string" ||
         !("transport" in value) ||
-        value.transport !== "websocket"
+        (value.transport !== "websocket" && value.transport !== "webtransport")
       )
         throw new Error("Invalid terminal authorization response.");
       return { url: value.url, transport: value.transport };
